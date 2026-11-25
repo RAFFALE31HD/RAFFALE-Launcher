@@ -53,8 +53,10 @@ leaking into the untrusted UI layer.
   manifest is an error, not a warning.
 - The modpack catalog is signed (Ed25519/minisign); the public key is embedded in the launcher.
   A catalog with an invalid signature MUST be rejected.
-- Disk writes only under the application data directory; paths coming from manifests MUST be
-  normalized and confined (reject `..`, absolute paths, symlinks pointing outside).
+- Disk writes only under the application's own directories: the per-user configuration directory
+  (`<config_local_dir>/<identifier>/`) and the application data directory (default location or
+  the one chosen by the player); paths coming from manifests MUST be normalized and confined to
+  the data directory (reject `..`, absolute paths, symlinks pointing outside).
 - Minimal Tauri capabilities: the UI has no filesystem or shell access. External links go
   through `tauri-plugin-opener` with a domain allowlist.
 - Access control is never enforced client-side only: a restricted file MUST never be publicly
@@ -135,7 +137,7 @@ consistent and reviewable, while players get a fully French product.
 - Rust errors: `thiserror` in the core, converted to serializable IPC errors carrying a stable
   code that the UI translates.
 - Before a task is declared done: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo nextest run` (or `cargo test`), `pnpm -C ui typecheck && pnpm -C ui test`.
+  `cargo nextest run` (or `cargo test`), `pnpm -C ui typecheck && pnpm -C ui lint && pnpm -C ui test`.
 
 ## Governance
 
@@ -149,4 +151,4 @@ consistent and reviewable, while players get a fully French product.
   wording), and update `Last Amended`.
 - Every PR review verifies compliance, including Principle IX for all changed files.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-25 | **Last Amended**: 2026-11-25
+**Version**: 1.0.2 | **Ratified**: 2026-11-25 | **Last Amended**: 2026-11-25

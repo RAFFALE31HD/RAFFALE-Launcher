@@ -26,6 +26,6 @@ Acceptance criteria:
 - Typed IPC: generate TypeScript types from Rust (evaluate `tauri-specta` vs `ts-rs`, choose and justify). IPC errors carry a stable English `code` and `params`; the UI translates them.
 - i18n: `i18next` + `react-i18next` (or an equivalent lightweight library), a single `fr` locale, typed English keys.
 - Styling: Tailwind CSS or CSS Modules — choose and justify; no effects relying on window transparency.
-- GitHub Actions CI: matrix `windows-latest`, the current Ubuntu LTS runner supported by the Tauri 2 Linux prerequisites (verify at plan time; do not default to an LTS nearing end of standard support), `macos-latest`; Linux dependencies per the Tauri 2 docs; Cargo and pnpm caches; unsigned artifacts.
+- GitHub Actions CI: matrix `windows-latest`, `ubuntu-22.04` (Linux artifacts must be built on the oldest supported glibc — ADR-009), `macos-latest`; Linux dependencies per the Tauri 2 docs; Cargo and pnpm caches; unsigned artifacts.
 - macOS: `bundle.macOS.signingIdentity = "-"`. Windows: NSIS, `installMode: currentUser`.
 - Generate the updater key pair now (`tauri signer generate`); keep the private key out of the repository (CI secret + offline backup), public key in the config. The updater plugin is wired in feature 09.
