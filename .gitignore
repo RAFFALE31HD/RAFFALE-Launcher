@@ -1,0 +1,28 @@
+# Rust
+/target/
+
+# Frontend
+node_modules/
+/ui/dist/
+*.tsbuildinfo
+
+# Tauri
+/src-tauri/gen/schemas/
+
+# Secrets and local environment (constitution, Principle III)
+.env
+.env.*
+!.env.example
+*.key
+*.minisign.key
+*.secret
+
+# Claude Code per-user settings
+.claude/settings.local.json
+
+# Editors / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
