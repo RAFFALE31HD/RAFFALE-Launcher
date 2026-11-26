@@ -46,9 +46,9 @@ the team (FR-006). Schema: [contracts/social-links.schema.json](contracts/social
 | Field | Type | Rule |
 |-------|------|------|
 | `id` | string | `^[a-z0-9-]{1,32}$`, unique |
-| `network` | enum | `twitch \| youtube \| x \| discord \| tiktok \| other` (icon selection) |
+| `network` | enum | `twitch \| youtube \| discord \| instagram \| other` (icon selection) |
 | `labelKey` | string | i18n key under `social.` in `fr.json`; must exist (UI test) |
-| `url` | string | absolute `https://` URL; host equal to, or a subdomain (label boundary) of, an entry of `ALLOWED_LINK_DOMAINS` = `twitch.tv`, `youtube.com`, `x.com`, `discord.gg`, `discord.com`, `tiktok.com`; no userinfo, no explicit port; anything else → entry ignored + warning (FR-008). Re-checked at open time. |
+| `url` | string | absolute `https://` URL; host equal to, or a subdomain (label boundary) of, an entry of `ALLOWED_LINK_DOMAINS` = `twitch.tv`, `youtube.com`, `instagram.com`, `raffale.fr` (team domain; `discord.raffale.fr` redirects to the Discord invite); unused networks are not allowed; no userinfo, no explicit port; anything else → entry ignored + warning (FR-008). Re-checked at open time. |
 
 Order of the array = display order. A unit test fails the build if the embedded file contains an
 invalid entry, so invalid entries can only come from future remote sources (feature 08).
@@ -89,7 +89,7 @@ Preflight errors (no journal written): `data_dir_same`, `data_dir_nested`,
 
 ## LogFile (on disk)
 
-Directory: `<data dir>/logs/`. Name: `launcher.<YYYY-MM-DD>.<n>.log`. Rotation: local date change
+Directory: `<data dir>/logs/`. Name: `launcher.<YYYY-MM-DD>.<n>.log` (UTC date: the standard library cannot read the local time zone and the `time` crate refuses local offsets in multithreaded processes on Linux). Rotation: UTC date change
 or file ≥ 10 MiB; at most 7 files kept, oldest deleted (spec Assumptions). Each line: RFC 3339
 timestamp, level, target, English message, optional `code=<error_code>`; home directory replaced
 by `~` (FR-018a).

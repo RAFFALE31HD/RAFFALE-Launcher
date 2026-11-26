@@ -44,7 +44,7 @@ type MemoryBounds = {
 
 type DataDirCandidate = { path: string; contentBytes: number; availableBytes: number };
 
-type SocialLinkView = { id: string; network: "twitch" | "youtube" | "x" | "discord" | "tiktok" | "other"; labelKey: string };
+type SocialLinkView = { id: string; network: "twitch" | "youtube" | "discord" | "instagram" | "other"; labelKey: string };
 
 type IpcError = { code: ErrorCode; params: Record<string, string> };
 ```

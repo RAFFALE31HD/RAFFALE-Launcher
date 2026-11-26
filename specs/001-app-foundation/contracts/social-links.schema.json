@@ -4,21 +4,57 @@
   "title": "RAFFALE Launcher social links",
   "description": "Team-maintained list of social network links shown on the Home page, in display order. Embedded in the launcher at build time (feature 001).",
   "type": "object",
-  "required": ["schemaVersion", "links"],
+  "required": [
+    "schemaVersion",
+    "links"
+  ],
   "additionalProperties": false,
   "properties": {
-    "schemaVersion": { "const": 1 },
+    "$schema": {
+      "type": "string",
+      "description": "Optional path to this schema, for editor validation."
+    },
+    "schemaVersion": {
+      "const": 1
+    },
     "links": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "network", "labelKey", "url"],
+        "required": [
+          "id",
+          "network",
+          "labelKey",
+          "url"
+        ],
         "additionalProperties": false,
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$", "description": "Stable unique identifier used over IPC." },
-          "network": { "enum": ["twitch", "youtube", "x", "discord", "tiktok", "other"], "description": "Selects the icon." },
-          "labelKey": { "type": "string", "pattern": "^social\\.[a-z0-9_]+$", "description": "i18n key of the displayed label." },
-          "url": { "type": "string", "format": "uri", "pattern": "^https://([a-z0-9-]+\\.)*(twitch\\.tv|youtube\\.com|x\\.com|discord\\.gg|discord\\.com|tiktok\\.com)(/[^\\s]*)?$", "description": "Absolute HTTPS URL opened in the system browser. Host must be an allowed social domain or one of its subdomains (data-model.md SocialLink.url, ALLOWED_LINK_DOMAINS); no credentials, no explicit port. The core re-applies this rule at load and open time." }
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,32}$",
+            "description": "Stable unique identifier used over IPC."
+          },
+          "network": {
+            "enum": [
+              "twitch",
+              "youtube",
+              "discord",
+              "instagram",
+              "other"
+            ],
+            "description": "Selects the icon."
+          },
+          "labelKey": {
+            "type": "string",
+            "pattern": "^social\\.[a-z0-9_]+$",
+            "description": "i18n key of the displayed label."
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://([a-z0-9-]+\\.)*(twitch\\.tv|youtube\\.com|instagram\\.com|raffale\\.fr)(/[^\\s]*)?$",
+            "description": "Absolute HTTPS URL opened in the system browser. Host must be an allowed social domain or one of its subdomains (data-model.md SocialLink.url, ALLOWED_LINK_DOMAINS); no credentials, no explicit port. The core re-applies this rule at load and open time."
+          }
         }
       }
     }
