@@ -1,0 +1,16 @@
+.hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  margin-bottom: var(--space-8);
+}
+
+.logo {
+  border-radius: var(--radius-md);
+  flex-shrink: 0;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--color-text-muted);
+}

@@ -1,0 +1,40 @@
+//! Managed state: core services shared by the command adapters.
+
+use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+use launcher_core::data_dir::mover::RecoveryOutcome;
+use launcher_core::logging::LogHandle;
+use launcher_core::settings::service::SettingsService;
+use launcher_core::social_links::SocialLinks;
+
+#[derive(Debug)]
+pub struct AppState {
+    pub settings: SettingsService,
+    pub log: LogHandle,
+    pub started_at: Instant,
+    pub social_links: SocialLinks,
+    /// Set by the first `app_ready` (or the fallback timer) so startup is measured once.
+    pub shown: AtomicBool,
+    /// Result of the startup recovery, delivered to the UI once it listens (`app_ready`).
+    pub pending_recovery: Mutex<Option<RecoveryOutcome>>,
+}
+
+impl AppState {
+    pub fn new(
+        settings: SettingsService,
+        log: LogHandle,
+        started_at: Instant,
+        recovered: Option<RecoveryOutcome>,
+    ) -> Self {
+        Self {
+            settings,
+            log,
+            started_at,
+            social_links: SocialLinks::embedded(),
+            shown: AtomicBool::new(false),
+            pending_recovery: Mutex::new(recovered),
+        }
+    }
+}

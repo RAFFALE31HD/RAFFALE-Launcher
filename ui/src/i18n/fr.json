@@ -1,0 +1,99 @@
+{
+  "app": {
+    "name": "RAFFALE Launcher"
+  },
+  "nav": {
+    "label": "Navigation principale",
+    "home": "Accueil",
+    "modpacks": "Modpacks",
+    "accounts": "Comptes",
+    "settings": "Paramètres"
+  },
+  "home": {
+    "subtitle": "Le launcher Minecraft de la communauté RAFFALE",
+    "logoAlt": "Logo RAFFALE (provisoire)"
+  },
+  "social": {
+    "title": "Réseaux sociaux",
+    "twitch": "Twitch",
+    "youtube": "YouTube",
+    "youtube_vod": "YouTube VOD",
+    "discord": "Discord",
+    "instagram": "Instagram",
+    "other": "Lien"
+  },
+  "placeholder": {
+    "comingSoon": "Bientôt disponible",
+    "modpacks": "Les modpacks de la communauté arriveront ici.",
+    "accounts": "La connexion avec votre compte Microsoft arrivera ici."
+  },
+  "settings": {
+    "title": "Paramètres",
+    "version": "Version {{version}}",
+    "memory": {
+      "title": "Mémoire du jeu",
+      "label": "Mémoire maximale",
+      "help": "Quantité maximale de mémoire que Minecraft pourra utiliser.",
+      "lowRam": "Votre ordinateur dispose de {{total}} de mémoire, en dessous de la configuration recommandée (4 Go). Le jeu risque d'être lent.",
+      "saved": "Enregistré"
+    },
+    "dataDir": {
+      "title": "Dossier de données",
+      "help": "Le launcher y range ses fichiers : jeu, modpacks et journaux.",
+      "default": "Emplacement par défaut",
+      "change": "Changer de dossier…",
+      "confirmTitle": "Déplacer vos données ?",
+      "confirmBody": "Les fichiers du launcher ({{size}}) vont être déplacés vers :",
+      "confirmNote": "L'ancien dossier sera supprimé une fois la copie vérifiée. Ne fermez pas le launcher pendant l'opération.",
+      "confirm": "Déplacer",
+      "cancel": "Annuler",
+      "phase": {
+        "copying": "Copie des fichiers",
+        "verifying": "Vérification des fichiers",
+        "cleaning": "Suppression de l'ancien dossier"
+      },
+      "progress": "{{done}} sur {{total}}",
+      "moved": "Dossier de données déplacé.",
+      "unavailable": "Votre dossier de données est introuvable ou inaccessible (disque débranché ?). Rebranchez-le puis redémarrez le launcher, ou choisissez un autre emplacement.",
+      "chooseOther": "Choisir un autre dossier",
+      "useDefault": "Utiliser le dossier par défaut",
+      "adopted": "Nouvel emplacement enregistré."
+    },
+    "logs": {
+      "title": "Journaux de diagnostic",
+      "help": "En cas de problème, le support peut vous demander ces fichiers. Ils ne contiennent ni mot de passe ni le nom de votre session.",
+      "open": "Ouvrir le dossier des journaux"
+    }
+  },
+  "errors": {
+    "memory_out_of_range": "Cette quantité de mémoire n'est pas autorisée sur cet ordinateur. Choisissez une valeur dans la plage proposée.",
+    "data_dir_same": "Ce dossier est déjà votre dossier de données. Choisissez un autre dossier.",
+    "data_dir_nested": "Le nouveau dossier ne peut pas se trouver dans le dossier actuel, ni le contenir. Choisissez un autre emplacement.",
+    "data_dir_not_empty": "Ce dossier contient déjà des fichiers. Choisissez un dossier vide ou créez-en un nouveau.",
+    "data_dir_not_writable": "Le launcher ne peut pas écrire dans ce dossier. Vérifiez ses autorisations ou choisissez un autre dossier.",
+    "data_dir_insufficient_space": "Espace disque insuffisant : {{requiredBytes}} nécessaires, {{availableBytes}} disponibles. Libérez de l'espace ou choisissez un autre disque.",
+    "data_dir_move_failed": "Le déplacement n'a pas pu se terminer. Vos données sont intactes dans l'ancien dossier. Réessayez ou choisissez un autre dossier.",
+    "data_dir_move_in_progress": "Un déplacement est déjà en cours. Attendez qu'il se termine.",
+    "data_dir_state_invalid": "Cette action n'est pas possible pour le moment. Redémarrez le launcher, puis réessayez.",
+    "social_link_unknown": "Ce lien n'est plus disponible. Mettez à jour le launcher.",
+    "browser_open_failed": "Impossible d'ouvrir votre navigateur. Copiez l'adresse ci-dessous et collez-la dans votre navigateur.",
+    "logs_folder_open_failed": "Impossible d'ouvrir le dossier des journaux. Il se trouve dans votre dossier de données, sous « logs ».",
+    "internal": "Une erreur inattendue s'est produite. Redémarrez le launcher ; si le problème persiste, contactez le support en indiquant le code ci-dessous."
+  },
+  "errorNotice": {
+    "codeLabel": "Code : {{code}}",
+    "copyCode": "Copier le code",
+    "codeCopied": "Code copié"
+  },
+  "units": {
+    "bytes": "{{value}} o",
+    "kib": "{{value}} Ko",
+    "mib": "{{value}} Mo",
+    "gib": "{{value}} Go"
+  },
+  "recovery": {
+    "rolled_back": "Le déplacement de votre dossier de données a été interrompu. Rien n'a été perdu : vos données sont restées dans l'ancien dossier.",
+    "completed": "Le déplacement de votre dossier de données, interrompu lors de la dernière session, a été terminé.",
+    "dismiss": "Fermer"
+  }
+}

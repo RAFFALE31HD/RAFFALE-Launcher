@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Least privilege for the main window: only the app's own commands (research R12). No fs, shell, opener or dialog access for the UI.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-app-ready",
+    "allow-app-info",
+    "allow-social-links-list",
+    "allow-social-link-open",
+    "allow-settings-get",
+    "allow-settings-set-max-memory",
+    "allow-data-dir-pick",
+    "allow-data-dir-move",
+    "allow-data-dir-adopt",
+    "allow-logs-open-folder",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}
