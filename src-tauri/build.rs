@@ -12,6 +12,15 @@ fn main() {
         "data_dir_move",
         "data_dir_adopt",
         "logs_open_folder",
+        "accounts_list",
+        "accounts_add",
+        "accounts_attempt",
+        "accounts_use_device_code",
+        "accounts_cancel",
+        "accounts_avatar",
+        "accounts_select",
+        "accounts_remove",
+        "accounts_retry",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()

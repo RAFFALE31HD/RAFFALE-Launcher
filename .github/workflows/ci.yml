@@ -147,6 +147,8 @@ jobs:
       # Unsigned artifacts (ADR-003). OS signing and updater signing are wired in feature 09:
       # they will run only when their secrets exist, without changing these steps.
       - name: Build installable package
+        env:
+          RAFFALE_MSA_CLIENT_ID: ${{ vars.RAFFALE_MSA_CLIENT_ID }}
         run: cargo tauri build ${{ matrix.args }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

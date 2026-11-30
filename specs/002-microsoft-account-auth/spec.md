@@ -51,10 +51,14 @@ A returning player can use their registered account after restarting the launche
 1. **Given** a registered active account with a valid or silently renewable session, **When** the launcher restarts with the needed services available, **Then** the account is usable without player action.
 2. **Given** Microsoft has revoked the session or requires interactive sign-in, **When** the launcher attempts to resume the account, **Then** it retains the registration and offers a clear French reauthentication action.
 3. **Given** a registered account and a temporary network outage, **When** renewal cannot complete, **Then** the registration and active choice remain intact and the player can retry after reconnecting.
+4. **Given** an active account stays selected while the launcher remains open past session expiry, **When** Microsoft permits silent renewal, **Then** the launcher renews without prompting the player or requiring another selection.
 
 ### Edge Cases
 
-- Cancelling sign-in, an expired device code, or a late result after cancellation leaves the previous account state unchanged. The player can start a fresh attempt.
+- An accepted sign-in cancellation, an expired device code, or a late result after accepted cancellation leaves the previous account state unchanged. The player can start a fresh attempt.
+- Navigating away from Accounts and returning shows the current sign-in attempt and permits the appropriate next action.
+- If the launcher cannot confirm that registration finished after starting the secure-storage update, show a pending result. Keep the account list and active selection unchanged until recovery confirms completion. A terminal failure must not later add an account. The launcher checks unresolved registration on restart. If secure storage is unavailable, prompt the player in French to restore it and restart.
+- Cancellation leaves stored credentials unchanged if accepted before registration or credential replacement begins writing. Once writing begins, show the operation outcome and preserve recovery state as needed.
 - Signing in again with the same Minecraft identity updates the existing registration without adding a duplicate.
 - Removing the active account leaves the list with no active selection. The player may select another account if one remains.
 - If skin retrieval fails, show a placeholder head and keep the registered account usable.
@@ -100,7 +104,7 @@ A returning player can use their registered account after restarting the launche
 
 - **SC-001**: In the eligible-account acceptance tests, both sign-in journeys register the account and show its Minecraft identity. Neither requires password input in the launcher. The primary journey requires no manual transfer from the browser.
 - **SC-002**: With two distinct eligible test accounts, the player can switch the active account, restart and retain the selection, and remove either account while retaining the other. Successful removal leaves zero local tokens for the removed account.
-- **SC-003**: In all valid-session and silent-renewal restart cases, the account becomes usable with zero interactive sign-in prompts. In the revoked-session case, the player is offered reauthentication.
+- **SC-003**: In all valid-session and silent-renewal restart cases and while an eligible account stays selected past expiry, the account becomes usable with zero interactive sign-in prompts. In the revoked-session case, the player is offered reauthentication.
 - **SC-004**: All seven failure conditions in FR-009 map to distinct stable error codes and actionable French messages verified by tests.
 - **SC-005**: Log inspection in the credential-handling tests finds zero token occurrences across registration, silent renewal, removal, and sign-in failure.
 

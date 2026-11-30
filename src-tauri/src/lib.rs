@@ -7,6 +7,7 @@ mod window;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use launcher_core::accounts::AccountService;
 use launcher_core::logging;
 use launcher_core::memory::{MemoryBounds, SystemMemoryProbe};
 use launcher_core::paths::{self, AppPaths, SystemBaseDirs};
@@ -43,9 +44,15 @@ pub fn run() {
             // Startup order (T044): settings → move recovery → data directory state → logs.
             let bounds = MemoryBounds::from_probe(&SystemMemoryProbe);
             tracing::info!(total_mib = bounds.total_mib, "memory bounds computed");
+            let accounts = AccountService::production(app_paths.accounts_file());
             let (settings, recovered) =
                 SettingsService::start(app_paths, bounds, Some(log_handle.clone()));
-            app.manage(AppState::new(settings, log_handle, started_at, recovered));
+            if let Ok(service) = &accounts {
+                commands::start_account_service(app.handle().clone(), service.clone());
+            }
+            app.manage(AppState::new(
+                accounts, settings, log_handle, started_at, recovered,
+            ));
             window::create_main(app.handle())?;
             window::spawn_ready_fallback(app.handle().clone());
             Ok(())
@@ -61,6 +68,15 @@ pub fn run() {
             commands::data_dir_move,
             commands::data_dir_adopt,
             commands::logs_open_folder,
+            commands::accounts_list,
+            commands::accounts_add,
+            commands::accounts_attempt,
+            commands::accounts_use_device_code,
+            commands::accounts_cancel,
+            commands::accounts_avatar,
+            commands::accounts_select,
+            commands::accounts_remove,
+            commands::accounts_retry,
         ])
         .build(tauri::generate_context!());
 
@@ -72,7 +88,21 @@ pub fn run() {
         }
     };
 
-    app.run(move |_handle, event| {
+    app.run(move |handle, event| {
+        if matches!(
+            &event,
+            RunEvent::Resumed
+                | RunEvent::WindowEvent {
+                    event: tauri::WindowEvent::Focused(true),
+                    ..
+                }
+        ) && let Ok(service) = &handle.state::<AppState>().accounts
+        {
+            let service = service.clone();
+            tauri::async_runtime::spawn(async move {
+                service.resume().await;
+            });
+        }
         if let RunEvent::Exit = event {
             tracing::info!("launcher exiting");
             // Dropping the guard flushes pending log lines.

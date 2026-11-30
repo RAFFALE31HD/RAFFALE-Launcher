@@ -4,6 +4,9 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use launcher_core::accounts::AccountService;
+use launcher_core::error::ErrorCode;
+
 use launcher_core::data_dir::mover::RecoveryOutcome;
 use launcher_core::logging::LogHandle;
 use launcher_core::settings::service::SettingsService;
@@ -11,6 +14,7 @@ use launcher_core::social_links::SocialLinks;
 
 #[derive(Debug)]
 pub struct AppState {
+    pub accounts: Result<AccountService, ErrorCode>,
     pub settings: SettingsService,
     pub log: LogHandle,
     pub started_at: Instant,
@@ -23,12 +27,14 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(
+        accounts: Result<AccountService, ErrorCode>,
         settings: SettingsService,
         log: LogHandle,
         started_at: Instant,
         recovered: Option<RecoveryOutcome>,
     ) -> Self {
         Self {
+            accounts,
             settings,
             log,
             started_at,

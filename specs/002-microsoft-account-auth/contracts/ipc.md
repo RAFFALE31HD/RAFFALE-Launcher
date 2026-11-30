@@ -8,15 +8,25 @@ Use the existing IPC error envelope and capability registration. Only the main l
 | --- | --- | --- |
 | `accounts_list` | None | Account summaries, snapshot revision and nullable active UUID. Each summary carries Minecraft UUID, username and session state. Rows in `removal_pending` can retry removal and cannot be selected. |
 | `accounts_add` | Optional target Minecraft UUID for reauthentication | Attempt snapshot. Starts the browser path and delegates system opening to the shell. Browser or listener failure transitions to fallback available. |
-| `accounts_attempt` | Attempt ID | Latest attempt snapshot, including device instructions only while device authorization is pending. Retain terminal status for the active ID until the next attempt. |
+| `accounts_attempt` | Optional attempt ID | Return the revisioned current-attempt view. With an ID, return `auth_attempt_unknown` if it does not match the current attempt. With the ID omitted, the view may contain a null attempt. Retain the latest terminal outcome until the next attempt. If startup recovery leaves an unresolved add, expose a pending snapshot without device instructions. |
 | `accounts_use_device_code` | Attempt ID | Updated snapshot. Only allowed from fallback available. Cancels the primary path before starting the device path. |
-| `accounts_cancel` | Attempt ID | Cancels the current attempt before successful commit. After commit, return the committed terminal outcome. |
+| `accounts_cancel` | Attempt ID | Cancels the attempt before its serialized transition to `committing`. After that boundary, return its current committing, recovery, or terminal outcome. The same rule applies to new registration and credential replacement. |
 | `accounts_select` | Registered Minecraft UUID | Updated account list and selection. Background renewal is independent of the selection write. |
 | `accounts_remove` | Registered Minecraft UUID | Updated account list after successful credential erasure. A missing entry after a completed removal is idempotent. |
 | `accounts_retry` | Registered Minecraft UUID | Updated account snapshot and queued retry of silent renewal or pending removal. Provider-required interactive sign-in uses targeted `accounts_add`. |
 | `accounts_avatar` | Registered Minecraft UUID | Validated, re-encoded PNG as a bounded binary reply, or an empty reply indicating bundled placeholder. No string URL. |
 
-An attempt snapshot includes an opaque ID, revision, safe phase, optional device instructions (`userCode`, `verificationUri`, `expiresAt`), and optional sanitized terminal error code. The existing IPC conventions apply to field casing. Emit `accounts-changed` and `accounts-attempt-changed` to the main window as invalidation signals only. Listen before initial reads and ignore stale revisions. Fetch current attempt snapshots through the command above so the user code is not broadcast. Clear the rendered code at expiry and on terminal transitions. The built-in system browser opener accepts only a URL assembled by the core for the exact Microsoft authorize endpoint. Device fallback displays the provider's allowlisted HTTPS address as copyable text and lets the user open it manually. Never accept an arbitrary URL from the UI.
+All successful attempt commands return a current-attempt view with a process-scoped `revision` and an `attempt` field. When present, the attempt snapshot contains an opaque ID, safe phase, optional device instructions (`userCode`, `verificationUri`, `expiresAt`), and optional sanitized terminal error code. The existing IPC conventions apply to field casing. Listen before initial reads. On entering or returning to Accounts, call `accounts_attempt` with the ID omitted. Compare the shared revision before applying any reply or event, including a reply with a null attempt. Reject lower revisions across attempt IDs. At the same revision, use the matching snapshot to supply fields omitted from the event. A newer event for a different attempt or for a cleared attempt drops the previous attempt details immediately. Fetch device instructions only through the pending attempt snapshot. Clear the rendered code at expiry and on terminal transitions. The built-in system browser opener accepts only a URL assembled by the core for the exact Microsoft authorize endpoint. Device fallback displays the provider's allowlisted HTTPS address as copyable text and lets the user open it manually. Never accept an arbitrary URL from the UI.
+
+## Main-window events
+
+| Event | Payload and emission |
+| --- | --- |
+| `accounts-attempt-changed` | Shared revision and a nullable attempt summary containing ID and safe phase. Publish the new summary on every attempt view change, including replacement, clearing, terminal outcomes and registration recovery. |
+| `accounts-operation-progress` | Account UUID, snapshot revision, operation (`renewal` or `removal`) and a bounded step code. Renewal publishes `checking`, `contacting_provider`, `saving_session` and a terminal `ready`, `offline`, `reauthentication_required` or `unavailable`. Removal publishes `removing` and terminal `removed` or `removal_pending`. Emit only executed steps. |
+| `accounts-changed` | List invalidation after registry or account-state changes. |
+
+Translate phase and step codes in the French resources. Events carry no device instructions, grant results, credential data, raw provider errors or URLs. `registration_pending` is a phase, with French guidance to restore secure storage if needed and restart the launcher for reconciliation. It is not a success or terminal error.
 
 ## Stable error codes
 

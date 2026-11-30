@@ -39,7 +39,8 @@ Add Microsoft sign-in, Minecraft eligibility checks, and durable account selecti
 | III | Enforce secret isolation, allowlisted opener calls and app-owned paths. Narrow exceptions for the sign-in presentation payload and unavailable secure storage are recorded below. |
 | IV | Use cancellable, bounded IO, serialized refresh, and atomic metadata. Keep local account metadata during outages. Installed-game offline policies remain owned by the launch feature. |
 | V | Run provider fixtures without network access beyond local mock servers. Test negative paths, secret leakage and credential mutations before implementing core behavior. |
-| VI–VIII | Existing distribution, legal and project constraints carry forward. Mojang approval is a prerequisite to live acceptance. |
+| VII–VIII | Existing distribution, legal and project constraints carry forward. Mojang approval is a prerequisite to live acceptance. |
+| VI | Publish safe progress phases over IPC for sign-in, renewal and removal. Read transient device instructions from the authorized attempt snapshot. |
 | IX | English implementation and artifacts. All player-facing text comes from French i18n resources, including the fixed, localized loopback completion response supplied to the core as data. |
 
 **Post-design result**: Pass with the justified Principle III exceptions in Complexity Tracking. Provider discrepancies and live approval are tracked as validation prerequisites in research and quickstart.
@@ -91,5 +92,5 @@ ui/src/
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 | --- | --- | --- |
-| Principle III account IPC data limit | FR-002 requires the official verification address and public user code to reach the Accounts UI. FR-004 requires a skin head, supplied as bounded, re-encoded PNG bytes by a dedicated registered-account command. | An unrestricted browser or remote image load would widen the WebView trust boundary. Existing account summaries retain only UUID, username, and state. The user code is short-lived, visible only for the active attempt, and separate from the private device code. Binary skin data contains no original response metadata. |
+| Principle III account IPC data limit | FR-002 requires the official verification address and public user code to reach the Accounts UI. Principle VI requires safe progress via IPC, so events carry only opaque identity, revision, operation and step metadata as applicable. FR-004 requires a skin head, supplied as bounded, re-encoded PNG bytes by a dedicated registered-account command. | An unrestricted browser or remote image load would widen the WebView trust boundary. Existing account summaries retain only UUID, username, and state. The user code is short-lived, visible only for the active attempt, and separate from the private device code. Binary skin data contains no original response metadata. |
 | Principle III encrypted-file fallback deferred | Secure persistent fallback needs an independent key source that remains available after restart. Ship the native credential-store adapter and fail closed if the store is unavailable or locked. | A locally readable key stored alongside the ciphertext does not provide meaningful independent protection. A user-unlocked vault would change the silent-restart contract and needs its own recovery and UX design. |

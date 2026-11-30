@@ -76,6 +76,10 @@ impl AppPaths {
         }
     }
 
+    pub fn accounts_file(&self) -> PathBuf {
+        self.config_dir.join("accounts.json")
+    }
+
     pub fn config_dir(&self) -> &Path {
         &self.config_dir
     }

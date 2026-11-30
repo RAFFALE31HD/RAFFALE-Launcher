@@ -166,3 +166,159 @@ pub fn logs_open_folder<R: Runtime>(
         })?;
     Ok(())
 }
+
+use launcher_core::accounts::{
+    AccountEvent, AccountService, endpoints::is_browser_authorization_url,
+};
+use launcher_core::error::ErrorCode;
+use launcher_core::ipc_types::{AccountsView, CurrentAttemptView};
+
+impl From<ErrorCode> for CommandError {
+    fn from(code: ErrorCode) -> Self {
+        Self::from(CoreError::Account(code))
+    }
+}
+
+fn account_service(state: &AppState) -> CommandResult<&AccountService> {
+    state
+        .accounts
+        .as_ref()
+        .map_err(|code| CommandError::from(*code))
+}
+
+pub fn start_account_service<R: Runtime>(app: AppHandle<R>, service: AccountService) {
+    let mut events = service.subscribe();
+    let event_service = service.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(AccountEvent::Attempt(payload)) => {
+                    let _ = app.emit_to(window::MAIN, "accounts-attempt-changed", payload);
+                }
+                Ok(AccountEvent::Progress(payload)) => {
+                    let _ = app.emit_to(window::MAIN, "accounts-operation-progress", payload);
+                }
+                Ok(AccountEvent::Changed) => {
+                    let _ = app.emit_to(window::MAIN, "accounts-changed", ());
+                }
+                Err(_) if !events.is_closed() => {
+                    let _ = app.emit_to(window::MAIN, "accounts-changed", ());
+                    if let Ok(progress) = event_service.attempt(None) {
+                        use launcher_core::ipc_types::{AttemptProgress, AttemptSummary};
+                        let summary = progress.attempt.map(|a| AttemptSummary {
+                            id: a.id,
+                            phase: a.phase,
+                        });
+                        let _ = app.emit_to(
+                            window::MAIN,
+                            "accounts-attempt-changed",
+                            AttemptProgress {
+                                revision: progress.revision,
+                                attempt: summary,
+                            },
+                        );
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = service.start().await {
+            tracing::warn!(code=%error,"account reconciliation deferred");
+        }
+    });
+}
+
+#[tauri::command]
+pub fn accounts_list(state: State<'_, AppState>) -> CommandResult<AccountsView> {
+    Ok(account_service(&state)?.list()?)
+}
+
+fn callback_copy() -> Result<String, ErrorCode> {
+    let strings: serde_json::Value =
+        serde_json::from_str(include_str!("../../ui/src/i18n/fr.json"))
+            .map_err(|_| ErrorCode::Internal)?;
+    strings
+        .pointer("/accounts/callback")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .ok_or(ErrorCode::Internal)
+}
+
+#[tauri::command]
+pub async fn accounts_add<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    target_uuid: Option<String>,
+) -> CommandResult<CurrentAttemptView> {
+    let completion = callback_copy()?;
+    Ok(account_service(&state)?
+        .add(
+            target_uuid.as_deref(),
+            move |url| {
+                is_browser_authorization_url(url)
+                    && app.opener().open_url(url.as_str(), None::<&str>).is_ok()
+            },
+            completion,
+        )
+        .await?)
+}
+
+#[tauri::command]
+pub fn accounts_attempt(
+    state: State<'_, AppState>,
+    id: Option<String>,
+) -> CommandResult<CurrentAttemptView> {
+    Ok(account_service(&state)?.attempt(id.as_deref())?)
+}
+
+#[tauri::command]
+pub async fn accounts_use_device_code(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<CurrentAttemptView> {
+    Ok(account_service(&state)?.use_device_code(&id).await?)
+}
+
+#[tauri::command]
+pub async fn accounts_cancel(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<CurrentAttemptView> {
+    Ok(account_service(&state)?.cancel(&id).await?)
+}
+
+#[tauri::command]
+pub async fn accounts_avatar(
+    state: State<'_, AppState>,
+    uuid: String,
+) -> CommandResult<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(
+        account_service(&state)?.avatar(&uuid).await?,
+    ))
+}
+
+#[tauri::command]
+pub async fn accounts_select(
+    state: State<'_, AppState>,
+    uuid: String,
+) -> CommandResult<AccountsView> {
+    Ok(account_service(&state)?.select(&uuid).await?)
+}
+
+#[tauri::command]
+pub async fn accounts_remove(
+    state: State<'_, AppState>,
+    uuid: String,
+) -> CommandResult<AccountsView> {
+    Ok(account_service(&state)?.remove(&uuid).await?)
+}
+
+#[tauri::command]
+pub async fn accounts_retry(
+    state: State<'_, AppState>,
+    uuid: String,
+) -> CommandResult<AccountsView> {
+    Ok(account_service(&state)?.retry(&uuid).await?)
+}

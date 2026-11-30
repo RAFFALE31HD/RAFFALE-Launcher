@@ -23,6 +23,29 @@ pub enum ErrorCode {
     BrowserOpenFailed,
     LogsFolderOpenFailed,
     Internal,
+    MinecraftJavaNotOwned,
+    MinecraftProfileMissing,
+    XboxParentalConsentRequired,
+    XboxRegionUnavailable,
+    XboxProfileMissing,
+    AppNotApproved,
+    NetworkUnavailable,
+    ClientIdMissing,
+    CredentialStoreUnavailable,
+    CredentialStoreRestartRequired,
+    AccountRegistryUnavailable,
+    ReauthenticationRequired,
+    AccountMismatch,
+    AccountUnknown,
+    AccountRemovalPending,
+    AuthAttemptBusy,
+    AuthAttemptUnknown,
+    AuthDeviceFlowUnavailable,
+    AuthCodeExpired,
+    AuthProviderDenied,
+    AuthProviderUnavailable,
+    XboxAgeVerificationRequired,
+    XboxCurfew,
 }
 
 /// Serializable error crossing the IPC boundary: `{ code, params }`.
@@ -70,6 +93,8 @@ pub enum CoreError {
     LogsFolderOpenFailed { reason: String },
     #[error("operating-system base directories are unavailable")]
     PathsUnavailable,
+    #[error("account operation failed: {0}")]
+    Account(ErrorCode),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]
@@ -77,7 +102,7 @@ pub enum CoreError {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 36] = [
         Self::MemoryOutOfRange,
         Self::DataDirSame,
         Self::DataDirNested,
@@ -91,6 +116,29 @@ impl ErrorCode {
         Self::BrowserOpenFailed,
         Self::LogsFolderOpenFailed,
         Self::Internal,
+        Self::MinecraftJavaNotOwned,
+        Self::MinecraftProfileMissing,
+        Self::XboxParentalConsentRequired,
+        Self::XboxRegionUnavailable,
+        Self::XboxProfileMissing,
+        Self::AppNotApproved,
+        Self::NetworkUnavailable,
+        Self::ClientIdMissing,
+        Self::CredentialStoreUnavailable,
+        Self::CredentialStoreRestartRequired,
+        Self::AccountRegistryUnavailable,
+        Self::ReauthenticationRequired,
+        Self::AccountMismatch,
+        Self::AccountUnknown,
+        Self::AccountRemovalPending,
+        Self::AuthAttemptBusy,
+        Self::AuthAttemptUnknown,
+        Self::AuthDeviceFlowUnavailable,
+        Self::AuthCodeExpired,
+        Self::AuthProviderDenied,
+        Self::AuthProviderUnavailable,
+        Self::XboxAgeVerificationRequired,
+        Self::XboxCurfew,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -108,6 +156,29 @@ impl ErrorCode {
             Self::BrowserOpenFailed => "browser_open_failed",
             Self::LogsFolderOpenFailed => "logs_folder_open_failed",
             Self::Internal => "internal",
+            Self::MinecraftJavaNotOwned => "minecraft_java_not_owned",
+            Self::MinecraftProfileMissing => "minecraft_profile_missing",
+            Self::XboxParentalConsentRequired => "xbox_parental_consent_required",
+            Self::XboxRegionUnavailable => "xbox_region_unavailable",
+            Self::XboxProfileMissing => "xbox_profile_missing",
+            Self::AppNotApproved => "app_not_approved",
+            Self::NetworkUnavailable => "network_unavailable",
+            Self::ClientIdMissing => "client_id_missing",
+            Self::CredentialStoreUnavailable => "credential_store_unavailable",
+            Self::CredentialStoreRestartRequired => "credential_store_restart_required",
+            Self::AccountRegistryUnavailable => "account_registry_unavailable",
+            Self::ReauthenticationRequired => "reauthentication_required",
+            Self::AccountMismatch => "account_mismatch",
+            Self::AccountUnknown => "account_unknown",
+            Self::AccountRemovalPending => "account_removal_pending",
+            Self::AuthAttemptBusy => "auth_attempt_busy",
+            Self::AuthAttemptUnknown => "auth_attempt_unknown",
+            Self::AuthDeviceFlowUnavailable => "auth_device_flow_unavailable",
+            Self::AuthCodeExpired => "auth_code_expired",
+            Self::AuthProviderDenied => "auth_provider_denied",
+            Self::AuthProviderUnavailable => "auth_provider_unavailable",
+            Self::XboxAgeVerificationRequired => "xbox_age_verification_required",
+            Self::XboxCurfew => "xbox_curfew",
         }
     }
 }
@@ -133,6 +204,7 @@ impl CoreError {
             Self::SocialLinkUnknown { .. } => ErrorCode::SocialLinkUnknown,
             Self::BrowserOpenFailed { .. } => ErrorCode::BrowserOpenFailed,
             Self::LogsFolderOpenFailed { .. } => ErrorCode::LogsFolderOpenFailed,
+            Self::Account(code) => *code,
             Self::PathsUnavailable | Self::Io(_) | Self::Json(_) => ErrorCode::Internal,
         }
     }
@@ -168,7 +240,7 @@ mod tests {
     use super::*;
 
     /// Must match contracts/ipc.md "Error codes" exactly.
-    const CONTRACT_CODES: [&str; 13] = [
+    const CONTRACT_CODES: [&str; 36] = [
         "memory_out_of_range",
         "data_dir_same",
         "data_dir_nested",
@@ -182,6 +254,29 @@ mod tests {
         "browser_open_failed",
         "logs_folder_open_failed",
         "internal",
+        "minecraft_java_not_owned",
+        "minecraft_profile_missing",
+        "xbox_parental_consent_required",
+        "xbox_region_unavailable",
+        "xbox_profile_missing",
+        "app_not_approved",
+        "network_unavailable",
+        "client_id_missing",
+        "credential_store_unavailable",
+        "credential_store_restart_required",
+        "account_registry_unavailable",
+        "reauthentication_required",
+        "account_mismatch",
+        "account_unknown",
+        "account_removal_pending",
+        "auth_attempt_busy",
+        "auth_attempt_unknown",
+        "auth_device_flow_unavailable",
+        "auth_code_expired",
+        "auth_provider_denied",
+        "auth_provider_unavailable",
+        "xbox_age_verification_required",
+        "xbox_curfew",
     ];
 
     #[test]

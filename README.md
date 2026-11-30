@@ -64,8 +64,19 @@ The workflow below uses Claude Code's `/speckit-<command>` syntax. In Codex, sel
 
 Why 10 before 04: the publishing tool generates the test manifests that features 04 and 05 need.
 
+### Microsoft sign-in
+
+For local use, set `RAFFALE_MSA_CLIENT_ID` in the environment before starting the launcher.
+The bundle job injects the value from the repository Actions variable of the same name.
+Use RAFFALE's own public desktop application registration. The launcher stores refresh
+credentials in the operating system credential store. Linux needs a Secret Service provider
+on the current desktop session for persistent sign-in.
+
+The automated suite uses loopback provider fixtures. Real sign-in requires the RAFFALE
+registration and Mojang approval. Follow the [account validation guide](specs/002-microsoft-account-auth/quickstart.md).
+
 ## 4. Non-code actions to start in parallel now
-- [ ] Create the Azure app "RAFFALE Launcher" (personal accounts only, "Allow public client flows" enabled) and submit the Mojang form `aka.ms/mce-reviewappid`. Approval takes a few days to a few weeks.
+- [ ] Create the Azure app "RAFFALE Launcher" (personal accounts only, "Allow public client flows" enabled) and complete the [Mojang application review](https://aka.ms/mce-reviewappid).
 - [ ] Generate the updater key (`cargo tauri signer generate`), record its public-key fingerprint in `docs/release-keys.md`,, store it in a password manager + GitHub secret. Backup kept by RAFFALE.
 - [ ] Generate the catalog minisign key (`minisign -G`), same handling. It is a key distinct from the updater key.
 - [x] Choose the application `identifier` (`fr.raffale.launcher`, ADR-008). Hosting domain: still open.
