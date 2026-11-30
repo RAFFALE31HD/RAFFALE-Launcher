@@ -159,7 +159,7 @@ fn copy_failure_rolls_back_and_keeps_the_source() {
     .unwrap_err();
     assert_eq!(err.code(), ErrorCode::DataDirMoveFailed);
     assert_eq!(files(&e.from), original);
-    assert!(files(&e.to).is_empty());
+    assert_eq!(files(&e.to), Vec::<(String, Vec<u8>)>::new());
     assert_eq!(settings.data_dir, None);
     assert_eq!(settings.max_memory_mib, Some(4096));
     assert_eq!(e.settings.load().data_dir, None);
@@ -191,7 +191,7 @@ fn crash_while_copying_is_rolled_back_at_startup() {
         Some(RecoveryOutcome::RolledBack)
     );
     assert_eq!(files(&e.from), original);
-    assert!(files(&e.to).is_empty());
+    assert_eq!(files(&e.to), Vec::<(String, Vec<u8>)>::new());
     assert!(e.journal.read().unwrap().is_none());
 }
 
