@@ -57,7 +57,7 @@ window appears with the Home page displayed and that each sidebar entry switches
 ### User Story 2 - Follow RAFFALE on social networks (Priority: P1)
 
 From the Home page, the player clicks a link to one of RAFFALE's social networks (Twitch,
-YouTube, X, Discord, TikTok). The link opens in the player's usual web browser; the launcher
+Discord, YouTube, Instagram). The link opens in the player's usual web browser; the launcher
 itself never displays external web content.
 
 **Why this priority**: It is the only player-facing value of this first release, and it proves
@@ -194,7 +194,7 @@ process is running and its window is restored and focused.
   values so that the final brand identity (feature 08) can be applied without restructuring
   screens. A placeholder palette and logo are acceptable for this feature.
 - **FR-005**: The Home page MUST display a title, a placeholder logo and the list of RAFFALE's
-  social network links (initially Twitch, YouTube, X, Discord, TikTok).
+  social network links (initially Twitch, Discord, YouTube, YouTube VOD, Instagram).
 - **FR-006**: The list of social links (label, address, order) MUST come from a configuration
   file maintained by the RAFFALE team and bundled with the launcher, not from the screen
   definitions; adding, removing or reordering an entry MUST NOT require changes to any screen.
@@ -203,8 +203,8 @@ process is running and its window is restored and focused.
 - **FR-007**: Every external link MUST open in the system default browser. The launcher window
   MUST NOT navigate to, frame, or open any external address, whatever the trigger.
 - **FR-008**: A social link address MUST be accepted only if it is an HTTPS URL whose host is one
-  of the allowed social domains or a subdomain of one (`twitch.tv`, `youtube.com`, `x.com`,
-  `discord.gg`, `discord.com`, `tiktok.com`), with no embedded credentials and no explicit port;
+  of the allowed social domains or a subdomain of one (`twitch.tv`, `youtube.com`,
+  `instagram.com`, `raffale.fr`), with no embedded credentials and no explicit port;
   any other entry MUST be ignored and logged. The same check MUST be repeated immediately before
   opening a link (constitution, Principle III: external links use a domain allowlist). Adding a
   domain is a code change.

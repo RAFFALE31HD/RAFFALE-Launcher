@@ -10,8 +10,24 @@ Contents:
 Language: everything is in English except text shown to players, which is in French (constitution, Principle IX).
 
 ## 1. Prerequisites
-- Git, stable Rust (`rustup`), Node.js LTS + pnpm, `uv` (for Spec Kit), Claude Code.
-- Tauri 2 system dependencies per the "Prerequisites" page of the Tauri docs (WebView2 on Windows, WebKitGTK and related packages on Linux, Xcode Command Line Tools on macOS).
+- Git, Rust stable via `rustup` (≥ 1.90, pinned by `rust-toolchain.toml`), Node.js 26 LTS, pnpm 12.23.0, `uv` (for Spec Kit), Claude Code.
+- Tauri 2 system dependencies per the "Prerequisites" page of the Tauri docs (WebView2 on Windows, WebKitGTK 4.1 and related packages on Linux, Xcode Command Line Tools on macOS). Debian/Ubuntu: `libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev`.
+- Cargo tools, versions pinned in `specs/001-app-foundation/research.md`:
+  ```bash
+  cargo install tauri-cli --version 2.12.6 --locked
+  cargo install cargo-nextest --version 0.9.152 --locked
+  pnpm -C ui install
+  ```
+
+## Development commands
+```bash
+cargo tauri dev                       # full application (starts the Vite dev server in ui/)
+pnpm -C ui dev                        # frontend only, in a browser (IPC calls fail outside Tauri)
+cargo tauri build --bundles deb       # local installable package (nsis / dmg on their OS)
+cargo nextest run --workspace         # Rust tests; also regenerates ui/src/ipc/generated (ts-rs)
+pnpm -C ui typecheck && pnpm -C ui lint && pnpm -C ui test
+```
+Validation scenarios: `specs/001-app-foundation/quickstart.md`.
 
 ## 2. Spec Kit setup
 Already done in this repository:
@@ -30,7 +46,7 @@ specify init --here --force --integration claude   # refreshes .specify/ templat
 ## 3. Workflow
 Spec Kit ≥ 1.x installs its commands as Claude Code skills named `/speckit-<command>`.
 
-1. Constitution: ratified (v1.0.0). Amend only through `/speckit-constitution` with an English description of the change, e.g. `Amend Principle III: the encrypted-file TokenStore fallback MUST derive its key with Argon2id. Bump as MINOR.` Remove the generated Sync Impact Report comment before committing, and update `CLAUDE.md` if an operational rule changed.
+1. Constitution: ratified (v1.0.2). Amend only through `/speckit-constitution` with an English description of the change, e.g. `Amend Principle III: the encrypted-file TokenStore fallback MUST derive its key with Argon2id. Bump as MINOR.` Remove the generated Sync Impact Report comment before committing, and update `CLAUDE.md` if an operational rule changed.
 2. For each feature, in this order: **01 → 02 → 03 → 10 → 04 → 05 → 06 → 07 → 08 → 09**.
    - `/speckit-specify` + the "specify" section of the file.
    - `/speckit-clarify`: answer the questions instead of letting the agent assume.
@@ -47,9 +63,9 @@ Why 10 before 04: the publishing tool generates the test manifests that features
 
 ## 4. Non-code actions to start in parallel now
 - [ ] Create the Azure app "RAFFALE Launcher" (personal accounts only, "Allow public client flows" enabled) and submit the Mojang form `aka.ms/mce-reviewappid`. Approval takes a few days to a few weeks.
-- [ ] Generate the updater key (`pnpm tauri signer generate`), store it in a password manager + GitHub secret. Backup kept by RAFFALE.
+- [ ] Generate the updater key (`cargo tauri signer generate`), record its public-key fingerprint in `docs/release-keys.md`,, store it in a password manager + GitHub secret. Backup kept by RAFFALE.
 - [ ] Generate the catalog minisign key (`minisign -G`), same handling. It is a key distinct from the updater key.
-- [ ] Choose the application `identifier` and the hosting domain.
+- [x] Choose the application `identifier` (`fr.raffale.launcher`, ADR-008). Hosting domain: still open.
 - [ ] Choose the code license (see `docs/decisions.md`).
 - [ ] Obtain the RAFFALE brand guidelines (logo, colors, fonts with licenses).
 - [ ] Create a dedicated AWS account for the project (feature 07), with a budget alert.

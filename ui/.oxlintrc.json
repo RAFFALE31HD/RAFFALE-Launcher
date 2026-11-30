@@ -1,0 +1,82 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "react",
+    "typescript",
+    "oxc",
+    "import"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-explicit-any": "error",
+    "react/react-in-jsx-scope": "off",
+    "import/no-named-as-default-member": "error",
+    "import/no-unassigned-import": [
+      "warn",
+      {
+        "allow": [
+          "**/*.css"
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/**/*.tsx"
+      ],
+      "rules": {
+        "react/jsx-no-literals": [
+          "error",
+          {
+            "noStrings": true,
+            "allowedStrings": [
+              "alert",
+              "status",
+              "dialog",
+              "alertdialog",
+              "navigation",
+              "main",
+              "complementary",
+              "region",
+              "presentation",
+              "button",
+              "submit",
+              "polite",
+              "assertive",
+              "true",
+              "false",
+              "off",
+              "page",
+              "range",
+              "number",
+              "text",
+              "checkbox",
+              "radio",
+              "group",
+              "list",
+              "listitem",
+              "img"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/**/*.test.tsx"
+      ],
+      "rules": {
+        "react/jsx-no-literals": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "src/ipc/generated/**",
+    "dist/**"
+  ]
+}

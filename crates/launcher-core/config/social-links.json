@@ -1,0 +1,11 @@
+{
+  "$schema": "../../../specs/001-app-foundation/contracts/social-links.schema.json",
+  "schemaVersion": 1,
+  "links": [
+    { "id": "twitch", "network": "twitch", "labelKey": "social.twitch", "url": "https://www.twitch.tv/raffale_" },
+    { "id": "discord", "network": "discord", "labelKey": "social.discord", "url": "https://discord.raffale.fr" },
+    { "id": "youtube", "network": "youtube", "labelKey": "social.youtube", "url": "https://www.youtube.com/@RAFFALE" },
+    { "id": "youtube-vod", "network": "youtube", "labelKey": "social.youtube_vod", "url": "https://www.youtube.com/@raffaleVOD" },
+    { "id": "instagram", "network": "instagram", "labelKey": "social.instagram", "url": "https://www.instagram.com/raffale31hd/" }
+  ]
+}
