@@ -229,7 +229,7 @@ mod tests {
             .join(","),
         );
         let (links, rejected) = SocialLinks::parse(&json).unwrap();
-        assert!(rejected.is_empty());
+        assert_eq!(rejected, Vec::<Rejected>::new());
         assert_eq!(ids(&links), ["b", "a"]);
     }
 
