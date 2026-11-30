@@ -4,6 +4,7 @@ Contents:
 - `CLAUDE.md`: standing instructions for Claude Code.
 - `.specify/`: Spec Kit project files (Spec Kit CLI v1.4.4, Claude integration). The ratified constitution is `.specify/memory/constitution.md`.
 - `.claude/skills/speckit-*`: Spec Kit commands, installed as Claude Code skills.
+- `.agents/skills/speckit-*`: Spec Kit skills for Codex.
 - `prompts/01…10-*.md`: for each feature, the input for `/speckit-specify` then for `/speckit-plan`.
 - `docs/decisions.md`: decisions already made (keep it up to date).
 
@@ -44,7 +45,9 @@ specify init --here --force --integration claude   # refreshes .specify/ templat
 `--force` keeps an existing `.specify/memory/constitution.md` (verified with v1.4.4) but overwrites templates and scripts — commit first and diff `.specify/` and `.claude/skills/` after a refresh. Initialize git (`git init`) before starting feature 01: Spec Kit creates one branch per feature.
 
 ## 3. Workflow
-Spec Kit ≥ 1.x installs its commands as Claude Code skills named `/speckit-<command>`.
+In Codex CLI or the IDE extension, open this repository and run `/skills` to list available skills or type `$speckit-` in the composer to select one. In the ChatGPT desktop app, open **Skills** in the sidebar. Restart Codex if newly added skills do not appear. See the [Codex skills guide](https://learn.chatgpt.com/docs/build-skills).
+
+The workflow below uses Claude Code's `/speckit-<command>` syntax. In Codex, select the corresponding `$speckit-<command>` skill.
 
 1. Constitution: ratified (v1.0.2). Amend only through `/speckit-constitution` with an English description of the change, e.g. `Amend Principle III: the encrypted-file TokenStore fallback MUST derive its key with Argon2id. Bump as MINOR.` Remove the generated Sync Impact Report comment before committing, and update `CLAUDE.md` if an operational rule changed.
 2. For each feature, in this order: **01 → 02 → 03 → 10 → 04 → 05 → 06 → 07 → 08 → 09**.
