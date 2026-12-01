@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use launcher_core::accounts::AccountService;
+use launcher_core::catalog::{CatalogService, CatalogSource};
 use launcher_core::logging;
 use launcher_core::memory::{MemoryBounds, SystemMemoryProbe};
 use launcher_core::paths::{self, AppPaths, SystemBaseDirs};
@@ -45,13 +46,20 @@ pub fn run() {
             let bounds = MemoryBounds::from_probe(&SystemMemoryProbe);
             tracing::info!(total_mib = bounds.total_mib, "memory bounds computed");
             let accounts = AccountService::production(app_paths.accounts_file());
+            let config = app_paths.config_dir().to_path_buf();
             let (settings, recovered) =
                 SettingsService::start(app_paths, bounds, Some(log_handle.clone()));
             if let Ok(service) = &accounts {
                 commands::start_account_service(app.handle().clone(), service.clone());
             }
+            let catalog = CatalogService::new(
+                CatalogSource::production(),
+                config,
+                settings.available_data_dir(),
+            );
+            commands::start_catalog_events(app.handle().clone(), &catalog, &settings);
             app.manage(AppState::new(
-                accounts, settings, log_handle, started_at, recovered,
+                accounts, settings, catalog, log_handle, started_at, recovered,
             ));
             window::create_main(app.handle())?;
             window::spawn_ready_fallback(app.handle().clone());
@@ -77,6 +85,11 @@ pub fn run() {
             commands::accounts_select,
             commands::accounts_remove,
             commands::accounts_retry,
+            commands::catalog_get,
+            commands::catalog_refresh,
+            commands::catalog_cover,
+            commands::catalog_pack_options,
+            commands::catalog_set_optional,
         ])
         .build(tauri::generate_context!());
 
@@ -96,7 +109,8 @@ pub fn run() {
                     event: tauri::WindowEvent::Focused(true),
                     ..
                 }
-        ) && let Ok(service) = &handle.state::<AppState>().accounts
+        ) && let Some(state) = handle.try_state::<AppState>()
+            && let Ok(service) = &state.accounts
         {
             let service = service.clone();
             tauri::async_runtime::spawn(async move {

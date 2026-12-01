@@ -40,6 +40,28 @@ const ERROR_CODES = [
   "auth_provider_unavailable",
   "xbox_age_verification_required",
   "xbox_curfew",
+  "catalog_not_configured",
+  "catalog_unreachable",
+  "catalog_signature_invalid",
+  "catalog_invalid",
+  "catalog_revision_conflict",
+  "catalog_cache_unavailable",
+  "catalog_schema_unsupported",
+  "manifest_schema_unsupported",
+  "manifest_unreachable",
+  "manifest_hash_mismatch",
+  "manifest_identity_mismatch",
+  "manifest_invalid",
+  "manifest_hash_missing",
+  "manifest_hash_invalid",
+  "manifest_unsafe_path",
+  "manifest_disallowed_origin",
+  "catalog_restricted_content",
+  "manifest_restricted_content",
+  "catalog_pack_unknown",
+  "catalog_publication_changed",
+  "catalog_option_invalid",
+  "catalog_preferences_unavailable",
 ] as const satisfies readonly ErrorCode[];
 
 // Compile-time guard: a code added in the core but missing above fails `tsc`.
@@ -124,6 +146,50 @@ export function errorMessage(t: TFunction, error: IpcError, params: Record<strin
       return t("errors.xbox_age_verification_required");
     case "xbox_curfew":
       return t("errors.xbox_curfew");
+    case "catalog_not_configured":
+      return t("errors.catalog_not_configured");
+    case "catalog_unreachable":
+      return t("errors.catalog_unreachable");
+    case "catalog_signature_invalid":
+      return t("errors.catalog_signature_invalid");
+    case "catalog_invalid":
+      return t("errors.catalog_invalid");
+    case "catalog_revision_conflict":
+      return t("errors.catalog_revision_conflict");
+    case "catalog_cache_unavailable":
+      return t("errors.catalog_cache_unavailable");
+    case "catalog_schema_unsupported":
+      return params["direction"] === "newer" ? t("errors.catalog_update_required") : t("errors.catalog_schema_unsupported");
+    case "manifest_schema_unsupported":
+      return params["direction"] === "newer" ? t("errors.catalog_update_required") : t("errors.manifest_schema_unsupported");
+    case "manifest_unreachable":
+      return t("errors.manifest_unreachable");
+    case "manifest_hash_mismatch":
+      return t("errors.manifest_hash_mismatch");
+    case "manifest_identity_mismatch":
+      return t("errors.manifest_identity_mismatch");
+    case "manifest_invalid":
+      return t("errors.manifest_invalid");
+    case "manifest_hash_missing":
+      return t("errors.manifest_hash_missing");
+    case "manifest_hash_invalid":
+      return t("errors.manifest_hash_invalid");
+    case "manifest_unsafe_path":
+      return t("errors.manifest_unsafe_path");
+    case "manifest_disallowed_origin":
+      return t("errors.manifest_disallowed_origin");
+    case "catalog_restricted_content":
+      return t("errors.catalog_restricted_content");
+    case "manifest_restricted_content":
+      return t("errors.manifest_restricted_content");
+    case "catalog_pack_unknown":
+      return t("errors.catalog_pack_unknown");
+    case "catalog_publication_changed":
+      return t("errors.catalog_publication_changed");
+    case "catalog_option_invalid":
+      return t("errors.catalog_option_invalid");
+    case "catalog_preferences_unavailable":
+      return t("errors.catalog_preferences_unavailable");
     default: {
       const unreachable: never = error.code;
       return unreachable;

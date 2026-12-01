@@ -21,6 +21,11 @@ fn main() {
         "accounts_select",
         "accounts_remove",
         "accounts_retry",
+        "catalog_get",
+        "catalog_refresh",
+        "catalog_cover",
+        "catalog_pack_options",
+        "catalog_set_optional",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()

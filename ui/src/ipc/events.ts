@@ -1,5 +1,7 @@
 import { type UnlistenFn, listen } from "@tauri-apps/api/event";
 
+import type { CatalogChanged } from "./generated/CatalogChanged";
+import type { CatalogProgress } from "./generated/CatalogProgress";
 import type { AccountProgress } from "./generated/AccountProgress";
 import type { AttemptProgress } from "./generated/AttemptProgress";
 import type { DataDirRecovered } from "./generated/DataDirRecovered";
@@ -20,3 +22,9 @@ export const onAccountAttemptChanged = (handler: (progress: AttemptProgress) => 
 
 export const onAccountOperationProgress = (handler: (progress: AccountProgress) => void): Promise<UnlistenFn> =>
   listen<AccountProgress>("accounts-operation-progress", ({ payload }) => handler(payload));
+
+export const onCatalogChanged = (handler: (change: CatalogChanged) => void): Promise<UnlistenFn> =>
+  listen<CatalogChanged>("catalog-changed", (event) => handler(event.payload));
+
+export const onCatalogProgress = (handler: (progress: CatalogProgress) => void): Promise<UnlistenFn> =>
+  listen<CatalogProgress>("catalog-progress", (event) => handler(event.payload));

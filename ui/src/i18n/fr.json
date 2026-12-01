@@ -101,7 +101,30 @@
     "auth_provider_denied": "Vérifiez que vous utilisez le bon compte et acceptez la connexion dans le navigateur.",
     "auth_provider_unavailable": "Le service de connexion est indisponible. Réessayez plus tard.",
     "xbox_age_verification_required": "Vérifiez votre âge dans les paramètres Xbox, puis réessayez.",
-    "xbox_curfew": "Consultez les horaires autorisés dans les paramètres familiaux Xbox."
+    "xbox_curfew": "Consultez les horaires autorisés dans les paramètres familiaux Xbox.",
+    "catalog_not_configured": "Le catalogue n’est pas configuré. Contactez le support RAFFALE.",
+    "catalog_unreachable": "Le catalogue est inaccessible. Vérifiez votre connexion, puis réessayez.",
+    "catalog_signature_invalid": "La signature du catalogue est invalide. Réessayez ou contactez le support RAFFALE.",
+    "catalog_invalid": "Le catalogue est invalide. Contactez le support RAFFALE.",
+    "catalog_revision_conflict": "Cette version du catalogue a été rejetée. Réessayez ou contactez le support RAFFALE.",
+    "catalog_cache_unavailable": "Impossible d’enregistrer le catalogue. Vérifiez l’accès aux données du launcher, puis réessayez.",
+    "catalog_schema_unsupported": "Cette version du catalogue est incompatible. Contactez le support RAFFALE.",
+    "manifest_schema_unsupported": "Cette version du manifeste est incompatible. Contactez le support RAFFALE.",
+    "manifest_unreachable": "Le manifeste est inaccessible. Vérifiez votre connexion, puis réessayez.",
+    "manifest_hash_mismatch": "Le manifeste ne correspond pas à la version publiée. Contactez le support RAFFALE.",
+    "manifest_identity_mismatch": "Le manifeste correspond à un autre modpack ou à une autre version. Contactez le support RAFFALE.",
+    "manifest_invalid": "Le manifeste est invalide. Contactez le support RAFFALE.",
+    "manifest_hash_missing": "Il manque une empreinte de fichier dans le manifeste. Contactez le support RAFFALE.",
+    "manifest_hash_invalid": "Une empreinte du manifeste est invalide. Contactez le support RAFFALE.",
+    "manifest_unsafe_path": "Un emplacement de fichier du manifeste est interdit. Contactez le support RAFFALE.",
+    "manifest_disallowed_origin": "Une source de téléchargement est interdite. Contactez le support RAFFALE.",
+    "catalog_restricted_content": "Le catalogue public contient du contenu restreint. Contactez le support RAFFALE.",
+    "manifest_restricted_content": "Le manifeste public contient du contenu restreint. Contactez le support RAFFALE.",
+    "catalog_pack_unknown": "Le modpack est indisponible. Actualisez le catalogue.",
+    "catalog_publication_changed": "Le catalogue a changé. Ouvrez de nouveau le modpack.",
+    "catalog_option_invalid": "Cette option est indisponible. Ouvrez de nouveau le modpack.",
+    "catalog_preferences_unavailable": "Impossible d’enregistrer ce choix. Vérifiez l’accès aux données du launcher, puis réessayez.",
+    "catalog_update_required": "Mettez à jour le launcher"
   },
   "errorNotice": {
     "codeLabel": "Code : {{code}}",
@@ -118,6 +141,30 @@
     "rolled_back": "Le déplacement de votre dossier de données a été interrompu. Rien n'a été perdu : vos données sont restées dans l'ancien dossier.",
     "completed": "Le déplacement de votre dossier de données, interrompu lors de la dernière session, a été terminé.",
     "dismiss": "Fermer"
+  },
+  "catalog": {
+    "refresh": "Actualiser",
+    "retry": "Réessayer",
+    "loading": "Chargement du catalogue…",
+    "cached": "Dernière version vérifiée du catalogue. La liste peut être dépassée.",
+    "empty": "Aucun modpack public n’est disponible.",
+    "options": "Options",
+    "optionTitle": "Fichiers optionnels",
+    "optionsLoading": "Vérification du manifeste…",
+    "noOptions": "Ce modpack ne propose aucun fichier optionnel.",
+    "gameVersion": "Minecraft {{version}}",
+    "localState": {
+      "not_installed": "Non installé",
+      "up_to_date": "À jour",
+      "update_available": "Mise à jour disponible",
+      "unavailable": "État local indisponible"
+    },
+    "progress": {
+      "fetching": "Récupération du catalogue…",
+      "verifying": "Vérification du catalogue…",
+      "saving": "Enregistrement du catalogue…",
+      "finished": "Catalogue actualisé."
+    }
   },
   "accounts": {
     "add": "Ajouter un compte",

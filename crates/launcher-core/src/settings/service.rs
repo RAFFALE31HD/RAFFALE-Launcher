@@ -57,6 +57,7 @@ pub struct SettingsService {
     bounds: MemoryBounds,
     inner: Mutex<Inner>,
     move_lock: MoveLock,
+    data_root_changes: tokio::sync::watch::Sender<()>,
     log: Option<LogHandle>,
     space: Box<dyn SpaceProbe>,
     ops: Box<dyn FileOps>,
@@ -115,6 +116,7 @@ impl SettingsService {
                 state: DataDirState::Ready,
             }),
             move_lock: MoveLock::new(),
+            data_root_changes: tokio::sync::watch::channel(()).0,
             log,
             space,
             ops,
@@ -145,6 +147,17 @@ impl SettingsService {
     /// Effective data directory (saved or default).
     pub fn data_dir(&self) -> PathBuf {
         self.effective_dir(&self.lock().settings)
+    }
+
+    /// Observe changes to the ready root, including when a move temporarily takes it offline.
+    pub fn subscribe_data_root(&self) -> tokio::sync::watch::Receiver<()> {
+        self.data_root_changes.subscribe()
+    }
+
+    /// Give read-only clients a consistent view of the ready instance root.
+    pub fn available_data_dir(&self) -> Option<PathBuf> {
+        let inner = self.lock();
+        (inner.state == DataDirState::Ready).then(|| self.effective_dir(&inner.settings))
     }
 
     /// Where logs are written: the data directory, or the default one while it is unavailable.
@@ -212,6 +225,7 @@ impl SettingsService {
         let (from, mut settings) = {
             let mut inner = self.lock();
             inner.state = DataDirState::Moving;
+            self.data_root_changes.send_replace(());
             (self.effective_dir(&inner.settings), inner.settings.clone())
         };
         let request = MoveRequest {
@@ -229,6 +243,7 @@ impl SettingsService {
                 inner.settings = settings;
             }
             inner.state = DataDirState::Ready;
+            self.data_root_changes.send_replace(());
         }
         result.map(|()| self.view())
     }
@@ -260,6 +275,7 @@ impl SettingsService {
             self.store.save(&next)?;
             inner.settings = next;
             inner.state = DataDirState::Ready;
+            self.data_root_changes.send_replace(());
         }
         tracing::info!("data directory adopted without moving content");
         self.point_logs();

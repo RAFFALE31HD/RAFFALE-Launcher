@@ -1,0 +1,364 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RAFFALE modpack release manifest",
+  "description": "Immutable public release and complete managed-file inventory.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "packId",
+    "version",
+    "minecraftVersion",
+    "loader",
+    "files"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "packId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z._-]*$"
+    },
+    "minecraftVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[0-9A-Za-z][0-9A-Za-z._-]*$"
+    },
+    "loader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "enum": [
+            "fabric",
+            "forge",
+            "neoforge",
+            "quilt"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z._-]*$"
+        }
+      }
+    },
+    "javaMajor": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "recommendedMemoryMiB": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "serverAddress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host"
+      ],
+      "properties": {
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 8192,
+      "items": {
+        "$ref": "#/$defs/file"
+      }
+    },
+    "overrides": {
+      "$ref": "#/$defs/overrides"
+    },
+    "access": {
+      "const": "public",
+      "description": "Omission denotes public access. Restricted content is excluded from public publications."
+    }
+  },
+  "$defs": {
+    "httpsUrl": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "^https://",
+      "format": "uri"
+    },
+    "destination": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[ -~]+$"
+    },
+    "hashes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "sha1": {
+          "type": "string",
+          "minLength": 40,
+          "maxLength": 40,
+          "pattern": "^[0-9a-f]+$"
+        },
+        "sha256": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]+$"
+        },
+        "sha512": {
+          "type": "string",
+          "minLength": 128,
+          "maxLength": 128,
+          "pattern": "^[0-9a-f]+$"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "sha512"
+          ]
+        },
+        {
+          "required": [
+            "sha1",
+            "sha256"
+          ]
+        }
+      ]
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "size",
+        "hashes",
+        "side",
+        "optional",
+        "downloads"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/destination"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "hashes": {
+          "$ref": "#/$defs/hashes"
+        },
+        "side": {
+          "enum": [
+            "client",
+            "server",
+            "both"
+          ]
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "defaultEnabled": {
+          "type": "boolean"
+        },
+        "forceOverwrite": {
+          "type": "boolean"
+        },
+        "access": {
+          "const": "public",
+          "description": "Omission denotes public access. Restricted content is excluded from public publications."
+        },
+        "downloads": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/httpsUrl"
+          }
+        }
+      },
+      "if": {
+        "required": [
+          "optional"
+        ],
+        "properties": {
+          "optional": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "defaultEnabled"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "defaultEnabled"
+          ]
+        }
+      }
+    },
+    "archiveEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "size",
+        "hashes",
+        "side",
+        "optional"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/destination"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "hashes": {
+          "$ref": "#/$defs/hashes"
+        },
+        "side": {
+          "enum": [
+            "client",
+            "server",
+            "both"
+          ]
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "defaultEnabled": {
+          "type": "boolean"
+        },
+        "forceOverwrite": {
+          "type": "boolean"
+        },
+        "access": {
+          "const": "public",
+          "description": "Omission denotes public access. Restricted content is excluded from public publications."
+        }
+      },
+      "if": {
+        "required": [
+          "optional"
+        ],
+        "properties": {
+          "optional": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "defaultEnabled"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "defaultEnabled"
+          ]
+        }
+      }
+    },
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "downloads",
+        "size",
+        "hashes",
+        "entries"
+      ],
+      "properties": {
+        "downloads": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/httpsUrl"
+          }
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "hashes": {
+          "$ref": "#/$defs/hashes"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8192,
+          "items": {
+            "$ref": "#/$defs/archiveEntry"
+          }
+        },
+        "access": {
+          "const": "public",
+          "description": "Omission denotes public access. Restricted content is excluded from public publications."
+        }
+      }
+    },
+    "overrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "files": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8192,
+          "items": {
+            "$ref": "#/$defs/file"
+          }
+        },
+        "archives": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8192,
+          "items": {
+            "$ref": "#/$defs/archive"
+          }
+        }
+      }
+    }
+  }
+}

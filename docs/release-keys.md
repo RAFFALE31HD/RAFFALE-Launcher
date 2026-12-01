@@ -36,4 +36,10 @@ new public key, then revoke the old secrets. The full rotation procedure is writ
 
 ## Catalog signing key (minisign)
 
-Distinct from the updater key; created in feature 03 with the same custody rules.
+Use a dedicated prehashed Minisign signing key for the public catalog. Preserve the private key
+with the maintainer's signing material and provide only the one-line Base64 public key in the
+GitHub Actions repository variable `RAFFALE_CATALOG_PUBLIC_KEY`. Local configured builds can
+supply the same variable before building. Catalog signing occurs in the publisher workflow.
+
+See the [catalog publication contract](../specs/003-catalog-manifests/contracts/publication.md)
+and [release validation guide](../specs/003-catalog-manifests/quickstart.md).

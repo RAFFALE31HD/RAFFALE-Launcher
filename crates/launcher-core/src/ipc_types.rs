@@ -167,3 +167,109 @@ pub struct AccountProgress {
     pub operation: AccountOperation,
     pub step: AccountStep,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CatalogFreshness {
+    Unavailable,
+    Cached,
+    Fresh,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LocalState {
+    NotInstalled,
+    UpToDate,
+    UpdateAvailable,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PackCard {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub minecraft_version: String,
+    pub loader: String,
+    pub current_version: String,
+    pub has_cover: bool,
+    pub local_state: LocalState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogView {
+    #[ts(type = "number")]
+    pub snapshot_revision: u64,
+    #[ts(type = "number | null")]
+    pub publication_revision: Option<u64>,
+    pub freshness: CatalogFreshness,
+    pub refreshing: bool,
+    pub issue: Option<IpcError>,
+    pub cards: Vec<PackCard>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogChanged {
+    #[ts(type = "number")]
+    pub snapshot_revision: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CatalogOperation {
+    Refresh,
+    PackOptions,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CatalogStep {
+    Fetching,
+    Verifying,
+    Saving,
+    Finished,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CatalogProgress {
+    #[ts(type = "number")]
+    pub snapshot_revision: u64,
+    pub operation: CatalogOperation,
+    pub pack_id: Option<String>,
+    pub step: CatalogStep,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PackOption {
+    pub item_id: String,
+    pub display_path: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PackOptionsView {
+    #[ts(type = "number")]
+    pub snapshot_revision: u64,
+    #[ts(type = "number")]
+    pub publication_revision: u64,
+    pub pack_id: String,
+    pub version: String,
+    pub items: Vec<PackOption>,
+}

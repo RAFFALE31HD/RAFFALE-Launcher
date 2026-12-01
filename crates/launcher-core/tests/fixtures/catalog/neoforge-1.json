@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "packId": "neoforge",
+  "version": "1",
+  "minecraftVersion": "1.21",
+  "loader": {
+    "id": "neoforge",
+    "version": "1"
+  },
+  "files": []
+}

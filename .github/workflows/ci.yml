@@ -149,6 +149,7 @@ jobs:
       - name: Build installable package
         env:
           RAFFALE_MSA_CLIENT_ID: ${{ vars.RAFFALE_MSA_CLIENT_ID }}
+          RAFFALE_CATALOG_PUBLIC_KEY: ${{ vars.RAFFALE_CATALOG_PUBLIC_KEY }}
         run: cargo tauri build ${{ matrix.args }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

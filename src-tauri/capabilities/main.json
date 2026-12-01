@@ -23,6 +23,11 @@
     "allow-accounts-select",
     "allow-accounts-remove",
     "allow-accounts-retry",
+    "allow-catalog-get",
+    "allow-catalog-refresh",
+    "allow-catalog-cover",
+    "allow-catalog-pack-options",
+    "allow-catalog-set-optional",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]
