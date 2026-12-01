@@ -428,10 +428,12 @@ pub(super) async fn bounded_body(
         return Err(ErrorCode::AuthProviderUnavailable);
     }
     let mut body = Vec::new();
+    // Reqwest can report an interrupted HTTP transfer as a decoding error.
+    // Provider payloads are parsed only after the full body has been read.
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|error| map_transport(&error))?
+        .map_err(|_| ErrorCode::NetworkUnavailable)?
     {
         if chunk.len() > limit - body.len() {
             return Err(ErrorCode::AuthProviderUnavailable);

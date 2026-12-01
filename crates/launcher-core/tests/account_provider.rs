@@ -156,26 +156,53 @@ async fn device_authorization_rejects_an_untrusted_address_and_zero_interval() {
 
 #[tokio::test]
 async fn device_polling_reports_a_transport_outage_separately_from_expiry() {
+    use std::time::Duration;
+    use tokio::io::AsyncWriteExt;
+
     let server = mock_provider().await;
-    Mock::given(method("POST"))
-        .and(path("/devicecode"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "device_code":"fixture-private-device-code", "user_code":"FIXTURE-123",
-            "verification_uri":"https://www.microsoft.com/devicelogin", "expires_in":2, "interval":1
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
+    mount_device_code(&server, 4, 1).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut endpoints = Endpoints::local_fixture(&server.uri()).unwrap();
     endpoints.token =
         url::Url::parse(&format!("http://{}/token", listener.local_addr().unwrap())).unwrap();
-    drop(listener);
     let provider = Provider::new(endpoints).unwrap();
     let grant = provider.device("fixture").await.unwrap();
+
+    // An accepted connection with an interrupted body avoids OS-dependent connect retries.
+    let interrupt_response = async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{")
+            .await
+            .unwrap();
+        stream.shutdown().await.unwrap();
+        // Drain the request so dropping the socket does not reset the connection.
+        let _ = tokio::io::copy(&mut stream, &mut tokio::io::sink()).await;
+    };
+    let (result, interrupted) = tokio::join!(
+        provider.poll_device("fixture", &grant),
+        tokio::time::timeout(Duration::from_secs(5), interrupt_response),
+    );
+    interrupted.expect("the first token poll must receive the interrupted response");
+    assert_eq!(result.err(), Some(ErrorCode::NetworkUnavailable));
+}
+
+#[tokio::test]
+async fn device_polling_reports_expiry_when_no_poll_is_due() {
+    let server = mock_provider().await;
+    mount_device_code(&server, 1, 2).await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let provider = Provider::new(Endpoints::local_fixture(&server.uri()).unwrap()).unwrap();
+    let grant = provider.device("fixture").await.unwrap();
+    tokio::time::pause();
     assert_eq!(
         provider.poll_device("fixture", &grant).await.err(),
-        Some(ErrorCode::NetworkUnavailable)
+        Some(ErrorCode::AuthCodeExpired)
     );
 }
 
@@ -185,15 +212,7 @@ async fn device_polling_honors_pending_and_slow_down() {
     use std::time::{Duration, Instant};
 
     let server = mock_provider().await;
-    Mock::given(method("POST"))
-        .and(path("/devicecode"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "device_code":"fixture-private-device-code", "user_code":"FIXTURE-123",
-            "verification_uri":"https://www.microsoft.com/devicelogin", "expires_in":30, "interval":1
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
+    mount_device_code(&server, 30, 1).await;
     let requests = Arc::new(Mutex::new(Vec::new()));
     let observed = requests.clone();
     Mock::given(method("POST"))
@@ -222,4 +241,19 @@ async fn device_polling_honors_pending_and_slow_down() {
     assert!(requests[0] - start >= Duration::from_secs(1));
     assert!(requests[1] - requests[0] >= Duration::from_secs(1));
     assert!(requests[2] - requests[1] >= Duration::from_secs(6));
+}
+
+async fn mount_device_code(server: &wiremock::MockServer, expires_in: u64, interval: u64) {
+    Mock::given(method("POST"))
+        .and(path("/devicecode"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "device_code":"fixture-private-device-code",
+            "user_code":"FIXTURE-123",
+            "verification_uri":"https://www.microsoft.com/devicelogin",
+            "expires_in":expires_in,
+            "interval":interval
+        })))
+        .expect(1)
+        .mount(server)
+        .await;
 }
