@@ -1,7 +1,7 @@
 use launcher_core::{catalog::CatalogSource, error::ErrorCode};
 
 const KEY: &str = include_str!("fixtures/catalog/fixture.pub");
-const BASE: &str = "https://catalog.raffale.fr/catalog.json";
+const BASE: &str = "https://catalog.launcher.raffale.fr/catalog.json";
 const BODY: &[u8] = include_bytes!("fixtures/catalog/baseline.json");
 const SIGNATURE: &[u8] = include_bytes!("fixtures/catalog/baseline.json.minisig");
 
@@ -30,7 +30,12 @@ fn verifies_exact_bytes_and_rejects_wrong_or_legacy_signatures() {
         );
     }
     assert!(CatalogSource::new(BASE, "").is_err());
-    assert!(CatalogSource::new("https://catalog.raffale.fr.example/catalog.json", KEY).is_err());
+    for url in [
+        "https://catalog.raffale.fr/catalog.json",
+        "https://catalog.launcher.raffale.fr.example/catalog.json",
+    ] {
+        assert!(CatalogSource::new(url, KEY).is_err(), "{url}");
+    }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use url::Url;
 
-const FIRST_PARTY: &str = "catalog.raffale.fr";
-pub(super) const CATALOG_URL: &str = "https://catalog.raffale.fr/catalog.json";
+const FIRST_PARTY: &str = "catalog.launcher.raffale.fr";
+pub(super) const CATALOG_URL: &str = "https://catalog.launcher.raffale.fr/catalog.json";
 
 pub(super) fn valid_catalog_url(url: &Url) -> bool {
     clean_https(url)

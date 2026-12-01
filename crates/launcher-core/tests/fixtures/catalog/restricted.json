@@ -10,11 +10,11 @@
       "minecraftVersion": "1.21",
       "loader": "fabric",
       "manifest": {
-        "url": "https://catalog.raffale.fr/packs/fabric/1.json",
+        "url": "https://catalog.launcher.raffale.fr/packs/fabric/1.json",
         "sha256": "46a02ba6219d2e66660b2cf46fad638b9724e06bb1f21d61abe7f8eea9860d53"
       },
       "image": {
-        "url": "https://catalog.raffale.fr/covers/971e2d40ddaa4ffd4f02a722d3fe87824e3e17bcf8481e413a112b622d1a3786.png",
+        "url": "https://catalog.launcher.raffale.fr/covers/971e2d40ddaa4ffd4f02a722d3fe87824e3e17bcf8481e413a112b622d1a3786.png",
         "sha256": "971e2d40ddaa4ffd4f02a722d3fe87824e3e17bcf8481e413a112b622d1a3786"
       },
       "access": "restricted"

@@ -2,7 +2,7 @@ use launcher_core::{catalog::decode_catalog, error::ErrorCode};
 use serde_json::json;
 
 const BASELINE: &str = include_str!("fixtures/catalog/baseline.json");
-const SOURCE: &str = "https://catalog.raffale.fr/catalog.json";
+const SOURCE: &str = "https://catalog.launcher.raffale.fr/catalog.json";
 
 #[test]
 fn canonical_catalog_matches_the_public_schema() {
