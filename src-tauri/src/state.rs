@@ -5,6 +5,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use launcher_core::accounts::AccountService;
+use launcher_core::catalog::CatalogService;
 use launcher_core::error::ErrorCode;
 
 use launcher_core::data_dir::mover::RecoveryOutcome;
@@ -16,6 +17,7 @@ use launcher_core::social_links::SocialLinks;
 pub struct AppState {
     pub accounts: Result<AccountService, ErrorCode>,
     pub settings: SettingsService,
+    pub catalog: CatalogService,
     pub log: LogHandle,
     pub started_at: Instant,
     pub social_links: SocialLinks,
@@ -29,6 +31,7 @@ impl AppState {
     pub fn new(
         accounts: Result<AccountService, ErrorCode>,
         settings: SettingsService,
+        catalog: CatalogService,
         log: LogHandle,
         started_at: Instant,
         recovered: Option<RecoveryOutcome>,
@@ -36,6 +39,7 @@ impl AppState {
         Self {
             accounts,
             settings,
+            catalog,
             log,
             started_at,
             social_links: SocialLinks::embedded(),

@@ -46,6 +46,28 @@ pub enum ErrorCode {
     AuthProviderUnavailable,
     XboxAgeVerificationRequired,
     XboxCurfew,
+    CatalogNotConfigured,
+    CatalogUnreachable,
+    CatalogSignatureInvalid,
+    CatalogInvalid,
+    CatalogRevisionConflict,
+    CatalogCacheUnavailable,
+    CatalogSchemaUnsupported,
+    ManifestSchemaUnsupported,
+    ManifestUnreachable,
+    ManifestHashMismatch,
+    ManifestIdentityMismatch,
+    ManifestInvalid,
+    ManifestHashMissing,
+    ManifestHashInvalid,
+    ManifestUnsafePath,
+    ManifestDisallowedOrigin,
+    CatalogRestrictedContent,
+    ManifestRestrictedContent,
+    CatalogPackUnknown,
+    CatalogPublicationChanged,
+    CatalogOptionInvalid,
+    CatalogPreferencesUnavailable,
 }
 
 /// Serializable error crossing the IPC boundary: `{ code, params }`.
@@ -54,6 +76,54 @@ pub enum ErrorCode {
 pub struct IpcError {
     pub code: ErrorCode,
     pub params: BTreeMap<String, String>,
+}
+
+/// Whether the authored format predates or postdates this launcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormatDirection {
+    Older,
+    Newer,
+}
+
+/// A catalog failure carries only stable diagnostic data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{code}")]
+pub struct CatalogIssue {
+    pub code: ErrorCode,
+    direction: Option<FormatDirection>,
+}
+
+impl CatalogIssue {
+    pub fn unsupported(code: ErrorCode, direction: FormatDirection) -> Self {
+        Self {
+            code,
+            direction: Some(direction),
+        }
+    }
+
+    pub fn to_ipc(self) -> IpcError {
+        let mut params = BTreeMap::new();
+        if let Some(direction) = self.direction {
+            let value = match direction {
+                FormatDirection::Older => "older",
+                FormatDirection::Newer => "newer",
+            };
+            params.insert("direction".into(), value.into());
+        }
+        IpcError {
+            code: self.code,
+            params,
+        }
+    }
+}
+
+impl From<ErrorCode> for CatalogIssue {
+    fn from(code: ErrorCode) -> Self {
+        Self {
+            code,
+            direction: None,
+        }
+    }
 }
 
 /// Every failure of the core. Messages are English and go to the log only; the player sees the
@@ -102,7 +172,7 @@ pub enum CoreError {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 58] = [
         Self::MemoryOutOfRange,
         Self::DataDirSame,
         Self::DataDirNested,
@@ -139,6 +209,28 @@ impl ErrorCode {
         Self::AuthProviderUnavailable,
         Self::XboxAgeVerificationRequired,
         Self::XboxCurfew,
+        Self::CatalogNotConfigured,
+        Self::CatalogUnreachable,
+        Self::CatalogSignatureInvalid,
+        Self::CatalogInvalid,
+        Self::CatalogRevisionConflict,
+        Self::CatalogCacheUnavailable,
+        Self::CatalogSchemaUnsupported,
+        Self::ManifestSchemaUnsupported,
+        Self::ManifestUnreachable,
+        Self::ManifestHashMismatch,
+        Self::ManifestIdentityMismatch,
+        Self::ManifestInvalid,
+        Self::ManifestHashMissing,
+        Self::ManifestHashInvalid,
+        Self::ManifestUnsafePath,
+        Self::ManifestDisallowedOrigin,
+        Self::CatalogRestrictedContent,
+        Self::ManifestRestrictedContent,
+        Self::CatalogPackUnknown,
+        Self::CatalogPublicationChanged,
+        Self::CatalogOptionInvalid,
+        Self::CatalogPreferencesUnavailable,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -179,6 +271,28 @@ impl ErrorCode {
             Self::AuthProviderUnavailable => "auth_provider_unavailable",
             Self::XboxAgeVerificationRequired => "xbox_age_verification_required",
             Self::XboxCurfew => "xbox_curfew",
+            Self::CatalogNotConfigured => "catalog_not_configured",
+            Self::CatalogUnreachable => "catalog_unreachable",
+            Self::CatalogSignatureInvalid => "catalog_signature_invalid",
+            Self::CatalogInvalid => "catalog_invalid",
+            Self::CatalogRevisionConflict => "catalog_revision_conflict",
+            Self::CatalogCacheUnavailable => "catalog_cache_unavailable",
+            Self::CatalogSchemaUnsupported => "catalog_schema_unsupported",
+            Self::ManifestSchemaUnsupported => "manifest_schema_unsupported",
+            Self::ManifestUnreachable => "manifest_unreachable",
+            Self::ManifestHashMismatch => "manifest_hash_mismatch",
+            Self::ManifestIdentityMismatch => "manifest_identity_mismatch",
+            Self::ManifestInvalid => "manifest_invalid",
+            Self::ManifestHashMissing => "manifest_hash_missing",
+            Self::ManifestHashInvalid => "manifest_hash_invalid",
+            Self::ManifestUnsafePath => "manifest_unsafe_path",
+            Self::ManifestDisallowedOrigin => "manifest_disallowed_origin",
+            Self::CatalogRestrictedContent => "catalog_restricted_content",
+            Self::ManifestRestrictedContent => "manifest_restricted_content",
+            Self::CatalogPackUnknown => "catalog_pack_unknown",
+            Self::CatalogPublicationChanged => "catalog_publication_changed",
+            Self::CatalogOptionInvalid => "catalog_option_invalid",
+            Self::CatalogPreferencesUnavailable => "catalog_preferences_unavailable",
         }
     }
 }
@@ -240,7 +354,7 @@ mod tests {
     use super::*;
 
     /// Must match contracts/ipc.md "Error codes" exactly.
-    const CONTRACT_CODES: [&str; 36] = [
+    const CONTRACT_CODES: [&str; 58] = [
         "memory_out_of_range",
         "data_dir_same",
         "data_dir_nested",
@@ -277,6 +391,28 @@ mod tests {
         "auth_provider_unavailable",
         "xbox_age_verification_required",
         "xbox_curfew",
+        "catalog_not_configured",
+        "catalog_unreachable",
+        "catalog_signature_invalid",
+        "catalog_invalid",
+        "catalog_revision_conflict",
+        "catalog_cache_unavailable",
+        "catalog_schema_unsupported",
+        "manifest_schema_unsupported",
+        "manifest_unreachable",
+        "manifest_hash_mismatch",
+        "manifest_identity_mismatch",
+        "manifest_invalid",
+        "manifest_hash_missing",
+        "manifest_hash_invalid",
+        "manifest_unsafe_path",
+        "manifest_disallowed_origin",
+        "catalog_restricted_content",
+        "manifest_restricted_content",
+        "catalog_pack_unknown",
+        "catalog_publication_changed",
+        "catalog_option_invalid",
+        "catalog_preferences_unavailable",
     ];
 
     #[test]

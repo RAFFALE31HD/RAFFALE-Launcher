@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "packId": "invalid-pack",
+  "version": "1",
+  "minecraftVersion": "1.21",
+  "loader": {
+    "id": "forge",
+    "version": "1"
+  },
+  "files": [
+    {
+      "path": "mods/missing.jar",
+      "downloads": [
+        "https://cdn.modrinth.com/data/fixture"
+      ],
+      "size": 1,
+      "side": "client",
+      "optional": false
+    }
+  ]
+}

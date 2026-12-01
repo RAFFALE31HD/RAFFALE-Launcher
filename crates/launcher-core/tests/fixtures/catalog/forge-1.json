@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "packId": "forge",
+  "version": "1",
+  "minecraftVersion": "1.21",
+  "loader": {
+    "id": "forge",
+    "version": "1"
+  },
+  "files": []
+}

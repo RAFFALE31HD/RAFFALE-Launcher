@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "packId": "fabric",
+  "version": "1",
+  "minecraftVersion": "1.21",
+  "loader": {
+    "id": "fabric",
+    "version": "1"
+  },
+  "files": [
+    {
+      "path": "mods/required.jar",
+      "downloads": [
+        "https://cdn.modrinth.com/data/fixture"
+      ],
+      "size": 1,
+      "hashes": {
+        "sha512": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "side": "both",
+      "optional": false
+    },
+    {
+      "path": "shaderpacks/choice.zip",
+      "downloads": [
+        "https://cdn.modrinth.com/data/fixture"
+      ],
+      "size": 1,
+      "hashes": {
+        "sha512": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "side": "client",
+      "optional": true,
+      "defaultEnabled": true
+    },
+    {
+      "path": "mods/server.jar",
+      "downloads": [
+        "https://cdn.modrinth.com/data/fixture"
+      ],
+      "size": 1,
+      "hashes": {
+        "sha512": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "side": "server",
+      "optional": true,
+      "defaultEnabled": true
+    }
+  ]
+}

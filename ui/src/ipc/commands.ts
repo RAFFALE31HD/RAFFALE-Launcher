@@ -1,6 +1,8 @@
 import { type InvokeArgs, invoke } from "@tauri-apps/api/core";
 
 import { toLauncherError } from "./errors";
+import type { CatalogView } from "./generated/CatalogView";
+import type { PackOptionsView } from "./generated/PackOptionsView";
 import type { AccountsView } from "./generated/AccountsView";
 import type { CurrentAttemptView } from "./generated/CurrentAttemptView";
 import type { AppInfo } from "./generated/AppInfo";
@@ -44,3 +46,12 @@ export const accountsAvatar = (uuid: string): Promise<ArrayBuffer> => call("acco
 export const accountsSelect = (uuid: string): Promise<AccountsView> => call("accounts_select", { uuid });
 export const accountsRemove = (uuid: string): Promise<AccountsView> => call("accounts_remove", { uuid });
 export const accountsRetry = (uuid: string): Promise<AccountsView> => call("accounts_retry", { uuid });
+
+export const catalogGet = (): Promise<CatalogView> => call("catalog_get");
+export const catalogRefresh = (): Promise<CatalogView> => call("catalog_refresh");
+export const catalogCover = (packId: string, publicationRevision: number): Promise<ArrayBuffer> =>
+  call("catalog_cover", { packId, publicationRevision });
+export const catalogPackOptions = (packId: string, publicationRevision: number): Promise<PackOptionsView> =>
+  call("catalog_pack_options", { packId, publicationRevision });
+export const catalogSetOptional = (packId: string, publicationRevision: number, itemId: string, enabled: boolean): Promise<PackOptionsView> =>
+  call("catalog_set_optional", { packId, publicationRevision, itemId, enabled });

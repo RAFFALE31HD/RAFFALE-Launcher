@@ -18,6 +18,9 @@ beforeEach(() => {
         return { revision: 0, activeUuid: null, accounts: [] };
       case "accounts_attempt":
         return { revision: 0, attempt: null };
+      case "catalog_get":
+      case "catalog_refresh":
+        return { snapshotRevision: 1, publicationRevision: 1, freshness: "fresh", refreshing: false, issue: null, cards: [] };
       case "app_info":
         return { version: "0.1.0" };
       default:
@@ -50,11 +53,13 @@ describe("App shell", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Paramètres" })).toBeTruthy();
   });
 
-  it("shows the French coming-soon placeholder on Modpacks", async () => {
+  it("loads the public catalog only when Modpacks is visited", async () => {
     const user = userEvent.setup();
     render(<App />);
+    expect(calls.some((command) => command.startsWith("catalog_"))).toBe(false);
     await user.click(screen.getByRole("button", { name: "Modpacks" }));
-    expect(screen.getByText("Bientôt disponible")).toBeTruthy();
+    expect(await screen.findByText("Aucun modpack public n’est disponible.")).toBeTruthy();
+    expect(calls).toContain("catalog_refresh");
   });
 
   it("reports readiness once after the first render", async () => {

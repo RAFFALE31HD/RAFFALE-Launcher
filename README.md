@@ -76,6 +76,15 @@ on the current desktop session for persistent sign-in.
 The automated suite uses loopback provider fixtures. Real sign-in requires the RAFFALE
 registration and Mojang approval. Follow the [account validation guide](specs/002-microsoft-account-auth/quickstart.md).
 
+### Public modpack catalog
+
+The launcher verifies the public catalog with the build-time Minisign public key supplied through
+`RAFFALE_CATALOG_PUBLIC_KEY`. The bundle job reads the identically named repository variable.
+Fixture tests run with their own public key through the core's isolated loopback transport.
+
+See the [publication contract](specs/003-catalog-manifests/contracts/publication.md),
+[catalog schema](schemas/catalog.schema.json) and [manifest schema](schemas/manifest.schema.json).
+
 ## 4. Non-code actions to start in parallel now
 - [ ] Create the Azure app "RAFFALE Launcher" (personal accounts only, "Allow public client flows" enabled) and complete the [Mojang application review](https://aka.ms/mce-reviewappid).
 - [ ] Generate the updater key (`cargo tauri signer generate`), record its public-key fingerprint in `docs/release-keys.md`,, store it in a password manager + GitHub secret. Backup kept by RAFFALE.

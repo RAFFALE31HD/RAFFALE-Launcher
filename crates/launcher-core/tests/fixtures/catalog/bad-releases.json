@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "revision": 5,
+  "packs": [
+    {
+      "id": "future-pack",
+      "name": "Future-Pack",
+      "description": "Modpack communautaire RAFFALE.",
+      "currentVersion": "1",
+      "minecraftVersion": "1.21",
+      "loader": "fabric",
+      "manifest": {
+        "url": "https://catalog.raffale.fr/packs/future-pack/1.json",
+        "sha256": "8e8f7734731552374e7a08d17b3d932ebceb2a5e959865bd02d5936dedf09b80"
+      }
+    },
+    {
+      "id": "invalid-pack",
+      "name": "Invalid-Pack",
+      "description": "Modpack communautaire RAFFALE.",
+      "currentVersion": "1",
+      "minecraftVersion": "1.21",
+      "loader": "forge",
+      "manifest": {
+        "url": "https://catalog.raffale.fr/packs/invalid-pack/1.json",
+        "sha256": "c316c720006be48ec58a2cba371444c9805a82e2d19a447c1d0513024c0bd8b5"
+      }
+    },
+    {
+      "id": "restricted-pack",
+      "name": "Restricted-Pack",
+      "description": "Modpack communautaire RAFFALE.",
+      "currentVersion": "1",
+      "minecraftVersion": "1.21",
+      "loader": "forge",
+      "manifest": {
+        "url": "https://catalog.raffale.fr/packs/restricted-pack/1.json",
+        "sha256": "3d9b6dac854b7124231f6cb8730546624a97e7a36ade3aabac1abf1335a2eec6"
+      }
+    }
+  ]
+}

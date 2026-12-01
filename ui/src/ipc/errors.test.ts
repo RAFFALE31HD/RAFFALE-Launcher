@@ -44,3 +44,17 @@ describe("account error mappings", () => {
     expect(errorMessage(i18n.t, { code, params: {} }, {})).toMatch(match);
   });
 });
+
+describe("catalog error mappings", () => {
+  it("shows update guidance for future catalog and manifest schemas", () => {
+    for (const code of ["catalog_schema_unsupported", "manifest_schema_unsupported"] as const) {
+      const params = { direction: "newer" };
+      expect(errorMessage(i18n.t, { code, params }, params)).toBe("Mettez à jour le launcher");
+    }
+  });
+
+  it("keeps signature and path errors distinct", () => {
+    expect(errorMessage(i18n.t, { code: "catalog_signature_invalid", params: {} }, {})).toMatch(/signature/);
+    expect(errorMessage(i18n.t, { code: "manifest_unsafe_path", params: {} }, {})).toMatch(/emplacement/);
+  });
+});

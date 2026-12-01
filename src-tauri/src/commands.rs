@@ -322,3 +322,105 @@ pub async fn accounts_retry(
 ) -> CommandResult<AccountsView> {
     Ok(account_service(&state)?.retry(&uuid).await?)
 }
+
+impl From<launcher_core::error::CatalogIssue> for CommandError {
+    fn from(issue: launcher_core::error::CatalogIssue) -> Self {
+        tracing::warn!(code = %issue.code, "catalog command failed");
+        Self(issue.to_ipc())
+    }
+}
+
+pub fn start_catalog_events<R: Runtime>(
+    app: AppHandle<R>,
+    catalog: &launcher_core::catalog::CatalogService,
+    settings: &launcher_core::settings::service::SettingsService,
+) {
+    use launcher_core::catalog::CatalogEvent;
+    let mut changes = settings.subscribe_data_root();
+    let root_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while changes.changed().await.is_ok() {
+            let app = root_app.clone();
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<AppState>();
+                state
+                    .catalog
+                    .observe_data_root(|| state.settings.available_data_dir())
+                    .await;
+            });
+        }
+    });
+    let mut events = catalog.subscribe();
+    let catalog = catalog.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(CatalogEvent::Changed(change)) => {
+                    let _ = app.emit_to(window::MAIN, "catalog-changed", change);
+                }
+                Ok(CatalogEvent::Progress(progress)) => {
+                    let _ = app.emit_to(window::MAIN, "catalog-progress", progress);
+                }
+                Err(_) if events.is_closed() => break,
+                Err(_) => {
+                    let snapshot_revision = catalog.get().await.snapshot_revision;
+                    let _ = app.emit_to(
+                        window::MAIN,
+                        "catalog-changed",
+                        launcher_core::ipc_types::CatalogChanged { snapshot_revision },
+                    );
+                }
+            }
+        }
+    });
+}
+
+#[tauri::command]
+pub async fn catalog_get(
+    state: State<'_, AppState>,
+) -> CommandResult<launcher_core::ipc_types::CatalogView> {
+    Ok(state.catalog.get().await)
+}
+
+#[tauri::command]
+pub async fn catalog_refresh(
+    state: State<'_, AppState>,
+) -> CommandResult<launcher_core::ipc_types::CatalogView> {
+    Ok(state.catalog.refresh().await)
+}
+
+#[tauri::command]
+pub async fn catalog_cover(
+    state: State<'_, AppState>,
+    pack_id: String,
+    publication_revision: u64,
+) -> CommandResult<tauri::ipc::Response> {
+    let bytes = state.catalog.cover(&pack_id, publication_revision).await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn catalog_pack_options(
+    state: State<'_, AppState>,
+    pack_id: String,
+    publication_revision: u64,
+) -> CommandResult<launcher_core::ipc_types::PackOptionsView> {
+    Ok(state
+        .catalog
+        .options(&pack_id, publication_revision)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn catalog_set_optional(
+    state: State<'_, AppState>,
+    pack_id: String,
+    publication_revision: u64,
+    item_id: String,
+    enabled: bool,
+) -> CommandResult<launcher_core::ipc_types::PackOptionsView> {
+    Ok(state
+        .catalog
+        .set_optional(&pack_id, publication_revision, &item_id, enabled)
+        .await?)
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "packId": "restricted-pack",
+  "version": "1",
+  "minecraftVersion": "1.21",
+  "loader": {
+    "id": "forge",
+    "version": "1"
+  },
+  "files": [],
+  "access": "restricted"
+}
