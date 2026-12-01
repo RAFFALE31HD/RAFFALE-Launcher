@@ -6,7 +6,7 @@ use wiremock::{
     matchers::{method, path},
 };
 
-pub const ORIGIN: &str = "https://catalog.raffale.fr/catalog.json";
+pub const ORIGIN: &str = "https://catalog.launcher.raffale.fr/catalog.json";
 pub const KEY: &str = include_str!("../fixtures/catalog/fixture.pub");
 
 pub fn fixture(name: &str) -> Vec<u8> {

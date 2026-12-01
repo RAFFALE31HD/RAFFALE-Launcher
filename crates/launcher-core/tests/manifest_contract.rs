@@ -78,7 +78,7 @@ fn applies_the_same_rules_across_direct_and_archive_inventory() {
     let strong = json!({"sha1":"a".repeat(40),"sha256":"b".repeat(64)});
     manifest["overrides"] = json!({
         "archives": [{
-            "downloads":["https://catalog.raffale.fr/files/override.zip"],
+            "downloads":["https://catalog.launcher.raffale.fr/files/override.zip"],
             "size":16, "hashes":strong, "entries":[{
                 "path":"config/prefs.toml","size":4,"hashes":strong,
                 "side":"both","optional":false,"forceOverwrite":true
