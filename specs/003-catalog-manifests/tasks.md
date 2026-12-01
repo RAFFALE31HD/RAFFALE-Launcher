@@ -127,7 +127,7 @@ description: "Dependency-ordered implementation tasks for the public catalog and
 - [X] T044 Verify all automated quickstart commands, the package build variable wiring and the checked-in CI matrix in `.github/workflows/ci.yml` and generated output under `ui/src/ipc/generated/`. Record evidence in `specs/003-catalog-manifests/validation.md`, including any operating systems still awaiting a CI run or desktop smoke test.
 - [ ] T045 Run the desktop and hosted-publication checks from `specs/003-catalog-manifests/quickstart.md` and record results in `specs/003-catalog-manifests/validation.md`. Run the no-key startup check in an isolated profile. When the maintainer provides a staged HTTPS publication and its catalog public key, install an artifact from the configured CI bundle job and verify hosted discovery, refresh, revalidation and offline reuse. Keep externally blocked checks pending until observed.
 
-Local and hosted HTTP checks are recorded in [validation.md](validation.md). T045 remains open for hosted signature and launcher verification and native Windows and macOS desktop checks.
+Local and hosted Linux launcher checks are recorded in [validation.md](validation.md). T045 remains open for hosted content and native Windows and macOS desktop checks.
 
 ## Dependencies & Execution Order
 
