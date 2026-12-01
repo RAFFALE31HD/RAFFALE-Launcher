@@ -7,6 +7,7 @@ Contents:
 - `.agents/skills/speckit-*`: Spec Kit skills for Codex.
 - `prompts/01…10-*.md`: for each feature, the input for `/speckit-specify` then for `/speckit-plan`.
 - `docs/decisions.md`: decisions already made (keep it up to date).
+- `docs/project-context.md`: product scope, constraints, and collaboration context.
 
 Language: everything is in English except text shown to players, which is in French (constitution, Principle IX).
 
