@@ -34,7 +34,17 @@ tempfile = "3.27.0"
 url = "2.5.9"
 ts-rs = "12.0.1"
 
-# Tests (R15)
+# Microsoft accounts (feature 002 research R6)
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "form", "json", "stream"] }
+oauth2 = { version = "5.0.0", default-features = false, features = ["timing-resistant-secret-traits"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+httparse = "1.10.1"
+keyring = "4.2.0"
+secrecy = "0.10.3"
+png = "0.18.1"
+
+# Tests (R15, feature 002 research R6)
+wiremock = "0.6.5"
 proptest = "1.12.0"
 
 [workspace.lints.rust]

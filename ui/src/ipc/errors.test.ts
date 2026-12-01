@@ -30,3 +30,17 @@ describe("errorMessage", () => {
     expect(text).toMatch(/erreur inattendue/);
   });
 });
+
+describe("account error mappings", () => {
+  it.each([
+    ["minecraft_java_not_owned", /Minecraft Java Edition/],
+    ["minecraft_profile_missing", /Créez votre profil/],
+    ["xbox_parental_consent_required", /parent ou responsable/],
+    ["xbox_region_unavailable", /région/],
+    ["xbox_profile_missing", /profil Xbox/],
+    ["app_not_approved", /support RAFFALE/],
+    ["network_unavailable", /connexion Internet/],
+  ] as const)("provides actionable French guidance for %s", (code, match) => {
+    expect(errorMessage(i18n.t, { code, params: {} }, {})).toMatch(match);
+  });
+});

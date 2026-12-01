@@ -1,0 +1,60 @@
+# Data Model: Microsoft Multi-Account Sign-In
+
+## Persisted Account Registry
+
+The versioned `accounts.json` document lives beside `settings.json` in app config. It contains schema version, registrations keyed by canonical Minecraft UUID, and nullable `activeUuid`. Every entry stores UUID and last validated username. Persist selection and credential-operation recovery state atomically with account metadata. Token expiry, provider responses and tokens never enter this file. On unsupported schema or unrecoverable corruption, preserve the original file and block writes until recovery.
+
+A selected UUID must reference a registered, non-removing account. Adding the first account selects it. Additional registrations preserve selection, including an intentional empty selection. A repeat sign-in updates the same UUID. A targeted reauthentication must match the original UUID before changing that registration.
+
+## Credential Store
+
+One service and account label namespaced by app identifier, Microsoft client ID and Minecraft UUID identifies each retained Microsoft refresh credential. The client ID used for an entry is public metadata and is represented in account storage by a deterministic namespace fingerprint so change of configuration cannot silently reuse the previous credentials. Preserve enough namespace data to delete credentials for an old configuration. Distinguish missing credentials from locked, denied or unavailable storage. The adapter must replace the credential as a single platform item. Network renewal and removal must not modify another account's item.
+
+Minecraft access tokens, Microsoft access tokens, Xbox tokens and user hashes stay only in core memory, with expiry where provided. Request and response DTOs holding secrets have redacted debug representations or no debug output. Commit a newly issued refresh token after checking the operation's generation and before depending on it for future restarts. If persistence fails, surface a storage failure and do not report durable renewal. Treat a response with no replacement refresh token according to the provider's grant response, preserving the existing credential for a renewal only.
+
+## Mutation and Crash Recovery
+
+- Serialize account mutations and final credential writes. Network IO runs outside the mutation lock. Track the per-account generation so stale renewal and reauthentication results cannot write after removal.
+- For a new registration, persist a nonsecret intent after the last cancellation check, then create the vault item and atomically finalize the registry. Success is visible only after both writes complete. If vault mutation may have succeeded and finalization cannot complete, report `registration_pending` and leave the account list and active selection unchanged. Block further add attempts until the intent is resolved.
+- On recovery, an authoritatively present vault item permits registry finalization. An authoritatively missing item discards the intent; the previous registrations and selection are preserved. A locked or unavailable vault leaves the intent pending. Reconcile on launcher startup only. If the vault is unavailable, keep the intent pending and direct the player to restore secure storage and restart the launcher. Only return a terminal failure once recovery can no longer register that account.
+- For removal, persist a tombstone before deleting the exact vault item. Make the row nonselectable, invalidate pending work, and clear in-memory credentials. Delete the vault item and finalize registry removal. If a call fails after the tombstone, show a nonselectable row with a retry action and resume deletion on restart before renewal. Treat prior deletion as success only when the vault authoritatively reports missing.
+- Serialize cancellation and the transition to `committing` under the same core mutation guard. Enter `committing` immediately before starting the first durable write: the intent write for a new registration or namespace change, or the vault replacement write for same-client reauthentication. If cancellation wins the guard, issue no durable write and leave existing credentials unchanged. After `committing`, cancellation returns the current phase or outcome and never interrupts the write sequence. An uncertain operation reports its recovery or storage outcome without claiming cancellation.
+- Existing-account sign-in replaces the credential in its existing namespace for the same client. After a client ID change, replacement must also clean the old item. Record both references during recovery and consider the move complete only once the old item is gone. No token is copied between namespaces.
+
+## In-Memory State
+
+| Entity | Fields and transitions |
+| --- | --- |
+| Account session | UUID and generation alongside `checking`, `ready`, `offline`, `reauthentication_required`, `unavailable`, or `removal_pending`. A transient error preserves the registry and selection. Provider-confirmed interactive consent, expiry with rejected renewal, or a missing credential marks reauthentication required. Vault unavailability marks a retryable unavailable state. `removal_pending` exposes only removal recovery actions. |
+| Sign-in attempt | Opaque ID, optional target UUID, method, phase, and deadlines. Valid phases are browser pending, fallback available, device pending, verifying, committing, registration pending, and terminal success, failure, expiry, or cancellation. At most one attempt is current. Cancelled and superseded completions are ignored before credential writes. |
+| Browser callback | Pending only inside core. Holds the exact redirect URI, verifier and state, temporary listener and consumed flag. Invalidate on success, cancel or timeout. |
+| Device authorization | Private device code and polling timer stay in core. The public user code, validated address and expiry are transient presentation data. Clear them at completion, cancellation, or expiry. |
+| Avatar | Optional in-memory re-encoded head PNG keyed by UUID. Download independently of session readiness. Missing, rejected, or failed skin data yields a bundled placeholder. Evict on removal. |
+
+The current-attempt view has one process-scoped revision shared across all attempt IDs. Allocate and increment it in the same serialized transition that starts, updates, replaces or clears the current attempt. Initialize it before serving queries and keep it for the lifetime of the core service. Read the nullable current attempt and its revision atomically. Include that revision even when there is no current attempt. Read-only queries never advance it.
+
+A ready active account has a cancellable renewal timer derived from the Minecraft session expiry, using a monotonic deadline. If the same account remains active when due, start a silent refresh and rearm the timer after success. Re-evaluate an overdue deadline on application resume. Invalidate timers when the account changes, is removed, or reaches a state requiring user action. Share the per-account renewal guard across timer, selection and manual retry. Offline failures preserve the selected account and offer retry.
+
+## Canonical Field Constraints
+
+The identifiers below are the task citation targets. They describe logical fields and do not prescribe Rust type names or a storage layout beyond the persistence rules above.
+
+| Canonical fields | Constraints |
+| --- | --- |
+| `AccountRegistry.schemaVersion` | Required version discriminator. Unknown versions block writes and preserve the original document. |
+| `AccountRegistry.registrations`, `RegisteredAccount.uuid`, `RegisteredAccount.username` | Registrations are keyed by canonical Minecraft UUID. The required UUID matches its key and survives username changes. Store the last verified username independently of identity. |
+| `AccountRegistry.activeUuid` | Nullable. If present, it references an existing, non-removing registration. The first registration selects itself. Later additions preserve the current selection. |
+| `AccountRegistry.recoveryState`, `RegistrationIntent.accountMetadata`, `RegistrationIntent.vaultLocation` | The registry and pending operations are written atomically. An add intent contains only the nonsecret account metadata and its exact vault location. An absent intent means no add to recover. |
+| `CredentialStore.service`, `CredentialStore.accountLabel`, `CredentialStore.namespaceFingerprint` | The service and label identify one item per app, client ID namespace and account UUID. The persisted fingerprint is deterministic and sufficient, with registry identity, to reconstruct an old vault location without retaining its client ID. |
+| `CredentialStore.refreshToken` | The only persisted provider credential. It lives in the native vault and is replaced atomically per item. If renewal has no replacement, keep the old token only when the provider contract permits it. A new registration requires its own refresh token. |
+| `SessionCredentials.microsoftAccessToken`, `SessionCredentials.xboxTokens`, `SessionCredentials.xboxUserHash`, `SessionCredentials.minecraftAccessToken`, `SessionCredentials.expiry` | Account-scoped and core-memory-only. Track expiry per credential when supplied. Keep token values and the Xbox user hash out of debug output, diagnostics and IPC. |
+| `CredentialReplacement.oldVaultLocation`, `CredentialReplacement.newVaultLocation` | Required exact item references for a namespace change. Finish replacement only after the new item is verified present and the old item is authoritatively absent. Keep recovery pending if either lookup is unavailable. |
+| `RemovalTombstone.uuid`, `RemovalTombstone.vaultLocation` | Required exact account and vault item identifiers. Leave the row nonselectable until successful deletion or authoritative absence. |
+| `AccountSession.renewalDeadline` | Nullable monotonic timer for a ready active account. Derive it from session expiry. Invalidate it when selection or account generation changes, the account is removed, or the account needs user action. |
+| `AccountSession.uuid`, `AccountSession.generation`, `AccountSession.state` | UUID identifies the registered row. Invalidate the per-account generation before removal or replacement so stale jobs cannot persist results. State is one of the account session states in In-Memory State. |
+| `SignInAttempt.id`, `SignInAttempt.targetUuid`, `SignInAttempt.method` | Opaque attempt ID. Optional target UUID must match the authenticated identity for reauthentication. Method selects browser or device authorization. |
+| `CurrentAttemptView.revision`, `CurrentAttemptView.attempt` | Process-scoped, strictly increasing revision on every view change, shared across attempt IDs. The attempt is nullable. Replies carry the revision even when the attempt is null. |
+| `SignInAttempt.phase`, `SignInAttempt.deadlines` | One current attempt. Use the enumerated phases in In-Memory State. Bound browser and device stages by their respective deadlines. Suppress credentials and device instructions once authorization leaves the device-pending phase. |
+| `BrowserCallback.redirectUri`, `BrowserCallback.verifier`, `BrowserCallback.state`, `BrowserCallback.listener`, `BrowserCallback.consumed` | Use the exact runtime callback URI for authorization and redemption. The per-attempt verifier, state and temporary listener remain private to the core. Consume the callback at most once and invalidate the listener on completion, cancellation or timeout. |
+| `DeviceAuthorization.deviceCode`, `DeviceAuthorization.pollingTimer`, `DeviceAuthorization.userCode`, `DeviceAuthorization.verificationUri`, `DeviceAuthorization.expiresAt` | Private device code and server-paced polling timer stay in the core. The public code, allowlisted HTTPS verification address and provider expiry are disclosed only in the pending attempt snapshot. Clear them as that phase ends or expires. |
+| `Avatar.uuid`, `Avatar.png` | Associate an optional bounded, re-encoded PNG with the registered UUID. Keep it in memory, evict on removal and use a bundled placeholder when unavailable. |

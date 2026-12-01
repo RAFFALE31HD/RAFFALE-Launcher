@@ -14,12 +14,16 @@ beforeEach(() => {
     switch (cmd) {
       case "social_links_list":
         return [];
+      case "accounts_list":
+        return { revision: 0, activeUuid: null, accounts: [] };
+      case "accounts_attempt":
+        return { revision: 0, attempt: null };
       case "app_info":
         return { version: "0.1.0" };
       default:
         return null;
     }
-  });
+  }, { shouldMockEvents: true });
 });
 
 describe("App shell", () => {
@@ -46,10 +50,10 @@ describe("App shell", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Paramètres" })).toBeTruthy();
   });
 
-  it.each(["Modpacks", "Comptes"])("shows the French coming-soon placeholder on %s", async (name) => {
+  it("shows the French coming-soon placeholder on Modpacks", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole("button", { name }));
+    await user.click(screen.getByRole("button", { name: "Modpacks" }));
     expect(screen.getByText("Bientôt disponible")).toBeTruthy();
   });
 

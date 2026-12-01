@@ -1,5 +1,6 @@
 //! RAFFALE Launcher core: all business logic, independent of Tauri (constitution, Principle I).
 
+pub mod accounts;
 pub mod data_dir;
 pub mod error;
 mod fsutil;

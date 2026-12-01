@@ -3,7 +3,7 @@
 Read by Codex at every session. The source of truth for principles is `.specify/memory/constitution.md`; this file is only an operational reminder.
 
 ## Project
-Minecraft Java Edition launcher (Windows first, Linux, macOS) for the RAFFALE community. Rust + Tauri 2 + React/TypeScript. Spec-driven with Spec Kit (v1.4.4, commands are `/speckit-*` skills).
+Minecraft Java Edition launcher (Windows first, Linux, macOS) for the RAFFALE community. Rust + Tauri 2 + React/TypeScript. Spec-driven with Spec Kit. In Codex, use `/skills` to list the repository skills or type `$speckit-` in the composer to select one.
 
 ## Target layout
 ```

@@ -1,6 +1,8 @@
 import { type InvokeArgs, invoke } from "@tauri-apps/api/core";
 
 import { toLauncherError } from "./errors";
+import type { AccountsView } from "./generated/AccountsView";
+import type { CurrentAttemptView } from "./generated/CurrentAttemptView";
 import type { AppInfo } from "./generated/AppInfo";
 import type { DataDirCandidate } from "./generated/DataDirCandidate";
 import type { SettingsView } from "./generated/SettingsView";
@@ -29,3 +31,16 @@ export const dataDirMove = (to: string): Promise<SettingsView> => call<SettingsV
 export const dataDirAdopt = (to: string | null): Promise<SettingsView> => call<SettingsView>("data_dir_adopt", { to });
 
 export const logsOpenFolder = (): Promise<null> => call<null>("logs_open_folder");
+
+export const accountsList = (): Promise<AccountsView> => call("accounts_list");
+export const accountsAdd = (targetUuid?: string): Promise<CurrentAttemptView> =>
+  call("accounts_add", targetUuid === undefined ? {} : { targetUuid });
+export const accountsAttempt = (id?: string): Promise<CurrentAttemptView> =>
+  call("accounts_attempt", id === undefined ? {} : { id });
+export const accountsUseDeviceCode = (id: string): Promise<CurrentAttemptView> =>
+  call("accounts_use_device_code", { id });
+export const accountsCancel = (id: string): Promise<CurrentAttemptView> => call("accounts_cancel", { id });
+export const accountsAvatar = (uuid: string): Promise<ArrayBuffer> => call("accounts_avatar", { uuid });
+export const accountsSelect = (uuid: string): Promise<AccountsView> => call("accounts_select", { uuid });
+export const accountsRemove = (uuid: string): Promise<AccountsView> => call("accounts_remove", { uuid });
+export const accountsRetry = (uuid: string): Promise<AccountsView> => call("accounts_retry", { uuid });
