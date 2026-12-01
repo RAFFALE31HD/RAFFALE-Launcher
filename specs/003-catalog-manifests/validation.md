@@ -33,6 +33,6 @@ The initial smoke test reproduced a launcher startup panic when the OS delivered
 
 The supplied `raffale-launcher-linux-x64.zip` (SHA-256 `2ae6d0a2f51288e134b676b5a393efcd87d61238647691070d62953dfc3b4fee`) contains a Debian package and an AppImage. Static inspection found `https://catalog.raffale.fr/catalog.json` in both launcher executables. Neither binary contained the new hostname or a recognizable Minisign public key matching the hosted signature's key ID. Both packages remain unsuitable for the hosted launcher checks.
 
-The targeted Rust rerun against the hostname changes in the working tree passed five tests and failed `verifies_exact_bytes_and_rejects_wrong_or_legacy_signatures` with `CatalogSignatureInvalid`. The local catalog fixture bytes changed while their detached signatures remained unchanged. The fixture test and its signatures are independent of the hosted signature check.
+The hostname migration changed the signed fixture bytes and invalidated their detached signatures. After rotating the fixture-only public keys and signing the updated bytes, all 183 Rust tests passed locally, including the catalog browsing tests and the wrong-key and legacy signature rejection checks.
 
 T045 remains open for the pending checks above.

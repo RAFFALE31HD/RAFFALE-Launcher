@@ -30,7 +30,12 @@ fn verifies_exact_bytes_and_rejects_wrong_or_legacy_signatures() {
         );
     }
     assert!(CatalogSource::new(BASE, "").is_err());
-    assert!(CatalogSource::new("https://catalog.launcher.raffale.fr/catalog.json", KEY).is_err());
+    for url in [
+        "https://catalog.raffale.fr/catalog.json",
+        "https://catalog.launcher.raffale.fr.example/catalog.json",
+    ] {
+        assert!(CatalogSource::new(url, KEY).is_err(), "{url}");
+    }
 }
 
 #[test]
