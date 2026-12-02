@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod data_dir;
 pub mod error;
 mod fsutil;
+pub mod install;
 pub mod ipc_types;
 pub mod logging;
 pub mod memory;

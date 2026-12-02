@@ -1,6 +1,9 @@
 import { type InvokeArgs, invoke } from "@tauri-apps/api/core";
 
 import { toLauncherError } from "./errors";
+import type { CompatibilityMode } from "./generated/CompatibilityMode";
+import type { InstallProgress } from "./generated/InstallProgress";
+import type { InstallView } from "./generated/InstallView";
 import type { CatalogView } from "./generated/CatalogView";
 import type { PackOptionsView } from "./generated/PackOptionsView";
 import type { AccountsView } from "./generated/AccountsView";
@@ -55,3 +58,16 @@ export const catalogPackOptions = (packId: string, publicationRevision: number):
   call("catalog_pack_options", { packId, publicationRevision });
 export const catalogSetOptional = (packId: string, publicationRevision: number, itemId: string, enabled: boolean): Promise<PackOptionsView> =>
   call("catalog_set_optional", { packId, publicationRevision, itemId, enabled });
+
+export const gameInstallGet = (packId: string): Promise<InstallView> =>
+  call("game_install_get", { packId });
+export const gameInstallStart = (
+  packId: string, packVersion: string, publicationRevision: number, compatibilityMode?: CompatibilityMode,
+): Promise<InstallProgress> =>
+  call("game_install_start", { packId, packVersion, publicationRevision, ...(compatibilityMode === undefined ? {} : { compatibilityMode }) });
+export const gameInstallResume = (packId: string): Promise<InstallProgress> =>
+  call("game_install_resume", { packId });
+export const gameInstallRepair = (packId: string): Promise<InstallProgress> =>
+  call("game_install_repair", { packId });
+export const gameInstallCancel = (operationId: number): Promise<InstallProgress> =>
+  call("game_install_cancel", { operationId });

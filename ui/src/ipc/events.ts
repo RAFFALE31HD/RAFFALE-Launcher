@@ -1,5 +1,6 @@
 import { type UnlistenFn, listen } from "@tauri-apps/api/event";
 
+import type { InstallProgress } from "./generated/InstallProgress";
 import type { CatalogChanged } from "./generated/CatalogChanged";
 import type { CatalogProgress } from "./generated/CatalogProgress";
 import type { AccountProgress } from "./generated/AccountProgress";
@@ -28,3 +29,9 @@ export const onCatalogChanged = (handler: (change: CatalogChanged) => void): Pro
 
 export const onCatalogProgress = (handler: (progress: CatalogProgress) => void): Promise<UnlistenFn> =>
   listen<CatalogProgress>("catalog-progress", (event) => handler(event.payload));
+
+export const onGameInstallProgress = (handler: (progress: InstallProgress) => void): Promise<UnlistenFn> =>
+  listen<InstallProgress>("game-install-progress", (event) => handler(event.payload));
+
+export const onGameInstallChanged = (handler: (progress: InstallProgress) => void): Promise<UnlistenFn> =>
+  listen<InstallProgress>("game-install-changed", (event) => handler(event.payload));

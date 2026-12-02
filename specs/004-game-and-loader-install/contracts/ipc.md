@@ -33,4 +33,4 @@ Commands use dedicated Tauri permissions and generated TypeScript types. IPC acc
 | `install_busy`, `install_operation_unknown` | Wait for or cancel current work, then reload the installation state. |
 | `install_integrity_failed`, `install_metadata_invalid`, `install_processor_failed` | Retry or contact support with the error code. |
 
-Core returns safe parameters using the existing IPC error convention. UI text lives in the French translations. Processor output, user filesystem paths, and launch arguments stay out of these events and diagnostics.
+Core returns safe parameters using the existing IPC error convention. An unavailable native Java runtime may include `compatibilityMode: "x64_emulation"` when the launcher observes a translated x64 process and can resolve the x64 game and Java metadata. The UI asks the player before requesting the alternative. UI text lives in the French translations. Processor output, user filesystem paths, and launch arguments stay out of these events and diagnostics.

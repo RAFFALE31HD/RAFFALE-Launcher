@@ -68,6 +68,21 @@ pub enum ErrorCode {
     CatalogPublicationChanged,
     CatalogOptionInvalid,
     CatalogPreferencesUnavailable,
+    InstallTargetChanged,
+    InstallTargetUnavailable,
+    InstallPlatformUnsupported,
+    InstallJavaUnavailable,
+    InstallProcessorIsolationUnavailable,
+    InstallReferenceUnavailable,
+    InstallNetworkUnavailable,
+    InstallSourceUnavailable,
+    InstallDiskFull,
+    InstallDataUnavailable,
+    InstallBusy,
+    InstallOperationUnknown,
+    InstallIntegrityFailed,
+    InstallMetadataInvalid,
+    InstallProcessorFailed,
 }
 
 /// Serializable error crossing the IPC boundary: `{ code, params }`.
@@ -172,7 +187,7 @@ pub enum CoreError {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 73] = [
         Self::MemoryOutOfRange,
         Self::DataDirSame,
         Self::DataDirNested,
@@ -231,6 +246,21 @@ impl ErrorCode {
         Self::CatalogPublicationChanged,
         Self::CatalogOptionInvalid,
         Self::CatalogPreferencesUnavailable,
+        Self::InstallTargetChanged,
+        Self::InstallTargetUnavailable,
+        Self::InstallPlatformUnsupported,
+        Self::InstallJavaUnavailable,
+        Self::InstallProcessorIsolationUnavailable,
+        Self::InstallReferenceUnavailable,
+        Self::InstallNetworkUnavailable,
+        Self::InstallSourceUnavailable,
+        Self::InstallDiskFull,
+        Self::InstallDataUnavailable,
+        Self::InstallBusy,
+        Self::InstallOperationUnknown,
+        Self::InstallIntegrityFailed,
+        Self::InstallMetadataInvalid,
+        Self::InstallProcessorFailed,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -293,6 +323,21 @@ impl ErrorCode {
             Self::CatalogPublicationChanged => "catalog_publication_changed",
             Self::CatalogOptionInvalid => "catalog_option_invalid",
             Self::CatalogPreferencesUnavailable => "catalog_preferences_unavailable",
+            Self::InstallTargetChanged => "install_target_changed",
+            Self::InstallTargetUnavailable => "install_target_unavailable",
+            Self::InstallPlatformUnsupported => "install_platform_unsupported",
+            Self::InstallJavaUnavailable => "install_java_unavailable",
+            Self::InstallProcessorIsolationUnavailable => "install_processor_isolation_unavailable",
+            Self::InstallReferenceUnavailable => "install_reference_unavailable",
+            Self::InstallNetworkUnavailable => "install_network_unavailable",
+            Self::InstallSourceUnavailable => "install_source_unavailable",
+            Self::InstallDiskFull => "install_disk_full",
+            Self::InstallDataUnavailable => "install_data_unavailable",
+            Self::InstallBusy => "install_busy",
+            Self::InstallOperationUnknown => "install_operation_unknown",
+            Self::InstallIntegrityFailed => "install_integrity_failed",
+            Self::InstallMetadataInvalid => "install_metadata_invalid",
+            Self::InstallProcessorFailed => "install_processor_failed",
         }
     }
 }
@@ -354,7 +399,7 @@ mod tests {
     use super::*;
 
     /// Must match contracts/ipc.md "Error codes" exactly.
-    const CONTRACT_CODES: [&str; 58] = [
+    const CONTRACT_CODES: [&str; 73] = [
         "memory_out_of_range",
         "data_dir_same",
         "data_dir_nested",
@@ -413,6 +458,21 @@ mod tests {
         "catalog_publication_changed",
         "catalog_option_invalid",
         "catalog_preferences_unavailable",
+        "install_target_changed",
+        "install_target_unavailable",
+        "install_platform_unsupported",
+        "install_java_unavailable",
+        "install_processor_isolation_unavailable",
+        "install_reference_unavailable",
+        "install_network_unavailable",
+        "install_source_unavailable",
+        "install_disk_full",
+        "install_data_unavailable",
+        "install_busy",
+        "install_operation_unknown",
+        "install_integrity_failed",
+        "install_metadata_invalid",
+        "install_processor_failed",
     ];
 
     #[test]

@@ -6,7 +6,8 @@ use std::time::Instant;
 
 use launcher_core::accounts::AccountService;
 use launcher_core::catalog::CatalogService;
-use launcher_core::error::ErrorCode;
+use launcher_core::error::{ErrorCode, IpcError};
+use launcher_core::install::service::InstallationService;
 
 use launcher_core::data_dir::mover::RecoveryOutcome;
 use launcher_core::logging::LogHandle;
@@ -18,6 +19,7 @@ pub struct AppState {
     pub accounts: Result<AccountService, ErrorCode>,
     pub settings: SettingsService,
     pub catalog: CatalogService,
+    pub installation: Result<InstallationService, IpcError>,
     pub log: LogHandle,
     pub started_at: Instant,
     pub social_links: SocialLinks,
@@ -32,6 +34,7 @@ impl AppState {
         accounts: Result<AccountService, ErrorCode>,
         settings: SettingsService,
         catalog: CatalogService,
+        installation: Result<InstallationService, IpcError>,
         log: LogHandle,
         started_at: Instant,
         recovered: Option<RecoveryOutcome>,
@@ -40,6 +43,7 @@ impl AppState {
             accounts,
             settings,
             catalog,
+            installation,
             log,
             started_at,
             social_links: SocialLinks::embedded(),

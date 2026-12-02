@@ -45,7 +45,40 @@ Record the official JSON, digest evidence, source URL, and retrieval date in `cr
 | Shared storage and root move | Prepare two compatible instances. Verify one physical copy per identical shared artifact, then exercise parallel requests and settings relocation during installation. After an allowed move, resume or repair in the new root. |
 | UI and native WebViews | Open Modpacks in an isolated profile, prepare a verified pack release and check progress, cancel, retry, and repair in French. Verify the separate game-ready state and that ordinary pack installation remains feature 005's responsibility. |
 
+For Linux processor qualification, the Debian bundle recommends Bubblewrap. The AppImage uses Bubblewrap installed by the host distribution. Run the confinement probe with the packaged application on a host that permits unprivileged user namespaces, then repeat without usable Bubblewrap. [Linux processor policy](research.md#r9-os-enforced-processor-confinement)
+
 ## Manual validation record
+
+The debug harness accepts an isolated data root, a pinned Minecraft version and an optional exact loader pair. It prepares and verifies the local handoff without launching the game.
+
+```bash
+cargo run -p launcher-core --example install_validation -- /tmp/raffale-game-validation 1.21.1
+cargo run -p launcher-core --example install_validation -- /tmp/raffale-fabric-validation 1.21.1 fabric 0.20.1
+```
+
+Use a fresh root for each clean-install case. The example pin comes from the [compatibility matrix](#compatibility-matrix). Reopen an existing profile without provider requests and construct the launch command with inert placeholders:
+
+```bash
+cargo run -p launcher-core --example install_validation -- --verify-only /tmp/raffale-fabric-validation
+```
+
+To exercise repair in a disposable copy, alter a managed file and rerun the same service against the saved target:
+
+```bash
+cargo run -p launcher-core --example install_validation -- --repair-only /tmp/raffale-fabric-validation
+```
+
+For a NeoForge release that needs an expected-output inventory, use two fresh roots on the qualified host. The development harness prints candidate evidence, verifies its inputs and leaves game activation untouched.
+
+```bash
+first=$(mktemp -d)
+second=$(mktemp -d)
+cargo run -p launcher-core --example install_validation -- --reference-only "$first" 1.21.1 neoforge 21.1.172 > "$first/reference.json"
+cargo run -p launcher-core --example install_validation -- --reference-only "$second" 1.21.1 neoforge 21.1.172 > "$second/reference.json"
+cmp "$first/reference.json" "$second/reference.json"
+```
+
+Review the exact input identities and the output comparison under [R4](research.md#r4-modern-forge-and-neoforge) before embedding candidate evidence.
 
 Start the desktop app using `cargo tauri dev`. Use an isolated test catalog or the implementation's development validation harness for pinned inputs. The harness uses the same core installer and launch handoff. T040 records installation, platform and confinement outcomes. For T041, use feature 006's entitled launch path for all seven game-menu cases. Also start an already-installed instance with providers unreachable and a valid cached session. Keep any case pending if the feature 006 path, account, required platform, qualified backend, or approved live Forge access path is unavailable.
 

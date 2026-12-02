@@ -4,16 +4,16 @@
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
+use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 use ts_rs::TS;
 
 use super::{Settings, SettingsStore};
 use crate::data_dir::journal::JournalStore;
 use crate::data_dir::mover::{
-    self, FileOps, MoveLock, MoveProgress, MoveRequest, PROGRESS_INTERVAL, RecoveryOutcome,
-    StdFileOps,
+    self, FileOps, MoveProgress, MoveRequest, PROGRESS_INTERVAL, RecoveryOutcome, StdFileOps,
 };
 use crate::data_dir::preflight::{self, DataDirCandidate, SpaceProbe, SystemSpaceProbe};
 use crate::error::CoreError;
@@ -56,12 +56,25 @@ pub struct SettingsService {
     journal: JournalStore,
     bounds: MemoryBounds,
     inner: Mutex<Inner>,
-    move_lock: MoveLock,
+    root_lease: Arc<RwLock<()>>,
     data_root_changes: tokio::sync::watch::Sender<()>,
     log: Option<LogHandle>,
     space: Box<dyn SpaceProbe>,
     ops: Box<dyn FileOps>,
     display: Redactor,
+}
+
+/// Holds the configured data location stable for a long-running operation.
+#[derive(Debug)]
+pub struct DataRootLease {
+    path: PathBuf,
+    _guard: OwnedRwLockReadGuard<()>,
+}
+
+impl DataRootLease {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 impl fmt::Debug for SettingsService {
@@ -115,7 +128,7 @@ impl SettingsService {
                 settings,
                 state: DataDirState::Ready,
             }),
-            move_lock: MoveLock::new(),
+            root_lease: Arc::default(),
             data_root_changes: tokio::sync::watch::channel(()).0,
             log,
             space,
@@ -158,6 +171,22 @@ impl SettingsService {
     pub fn available_data_dir(&self) -> Option<PathBuf> {
         let inner = self.lock();
         (inner.state == DataDirState::Ready).then(|| self.effective_dir(&inner.settings))
+    }
+
+    /// Prevent relocation while a caller is reading or writing installation data.
+    pub fn lease_data_root(&self) -> Result<DataRootLease, CoreError> {
+        let guard = self
+            .root_lease
+            .clone()
+            .try_read_owned()
+            .map_err(|_| CoreError::DataDirMoveInProgress)?;
+        let path = self
+            .available_data_dir()
+            .ok_or(CoreError::DataDirStateInvalid)?;
+        Ok(DataRootLease {
+            path,
+            _guard: guard,
+        })
     }
 
     /// Where logs are written: the data directory, or the default one while it is unavailable.
@@ -220,7 +249,10 @@ impl SettingsService {
         target: &Path,
         progress: &mut dyn FnMut(MoveProgress),
     ) -> Result<SettingsView, CoreError> {
-        let _guard = self.move_lock.try_acquire()?;
+        let _guard = self
+            .root_lease
+            .try_write()
+            .map_err(|_| CoreError::DataDirMoveInProgress)?;
         self.preflight(target)?;
         let (from, mut settings) = {
             let mut inner = self.lock();
@@ -251,6 +283,10 @@ impl SettingsService {
     /// Choose a new location without moving anything; only while the current one is
     /// unavailable. `None` returns to the default location.
     pub fn adopt_data_dir(&self, target: Option<&Path>) -> Result<SettingsView, CoreError> {
+        let _guard = self
+            .root_lease
+            .try_write()
+            .map_err(|_| CoreError::DataDirMoveInProgress)?;
         {
             let mut inner = self.lock();
             if inner.state != DataDirState::Unavailable {

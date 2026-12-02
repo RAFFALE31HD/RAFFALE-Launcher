@@ -26,6 +26,11 @@ fn main() {
         "catalog_cover",
         "catalog_pack_options",
         "catalog_set_optional",
+        "game_install_get",
+        "game_install_start",
+        "game_install_resume",
+        "game_install_repair",
+        "game_install_cancel",
     ];
     tauri_build::try_build(
         tauri_build::Attributes::new()

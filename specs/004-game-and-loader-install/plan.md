@@ -12,7 +12,7 @@ Add a core installation service that resolves a pinned Minecraft version and opt
 
 **Language/Version**: Rust stable, edition 2024, workspace minimum Rust 1.90. Existing Tauri 2 shell, React 19 and strict TypeScript. [Workspace](../../Cargo.toml), [UI manifest](../../ui/package.json)
 
-**Primary Dependencies**: Reuse locked `reqwest` 0.13.5 with rustls, Tokio 1.54.1, `sha2` 0.11.3, serde, ts-rs, tempfile, fs4 and Wiremock. Add `sha1` 0.11.0, `tokio-util` 0.7.20 and `zip` 9.9.0 with minimal features. Enable Tokio filesystem and process features. [Versions and rationale](research.md#r8-dependencies)
+**Primary Dependencies**: Reuse locked `reqwest` 0.13.5 with rustls, Tokio 1.54.1, `sha2` 0.11.3, serde, ts-rs, tempfile, fs4 and Wiremock. Add `sha1` 0.11.0, `tokio-util` 0.7.20, `zip` 9.9.0 with minimal features, and a direct reference to the already locked `regex` 1.13.2 for Mojang OS-version rules. Enable Tokio filesystem and process features. [Versions and rationale](research.md#r8-dependencies)
 
 **Storage**: Shared `libraries/`, `assets/{indexes,objects}/`, `runtimes/<component>/<os-arch>/` and `versions/<id>/` below the configured data root, with relative inventory paths, verified artifact promotion, and resumable partials. [Data model](data-model.md)
 

@@ -424,3 +424,115 @@ pub async fn catalog_set_optional(
         .set_optional(&pack_id, publication_revision, &item_id, enabled)
         .await?)
 }
+
+use launcher_core::install::{
+    archive::RelativePath,
+    error::InstallFailure,
+    platform::CompatibilityMode,
+    progress::{InstallProgress, InstallState, InstallView},
+    service::{InstallationService, settings_error},
+};
+
+impl From<InstallFailure> for CommandError {
+    fn from(error: InstallFailure) -> Self {
+        tracing::warn!(code = %error.code, "installation command failed");
+        Self(error.to_ipc())
+    }
+}
+
+fn installer(state: &AppState) -> CommandResult<&InstallationService> {
+    state
+        .installation
+        .as_ref()
+        .map_err(|error| CommandError(error.clone()))
+}
+
+fn install_id(id: &str) -> CommandResult<RelativePath> {
+    RelativePath::new(id).map_err(|_| {
+        InstallFailure::from(launcher_core::error::ErrorCode::InstallTargetUnavailable).into()
+    })
+}
+
+pub fn start_installation_events<R: Runtime>(app: AppHandle<R>, installer: &InstallationService) {
+    let mut events = installer.subscribe();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(progress) => {
+                    let event = if matches!(
+                        progress.state,
+                        InstallState::Running | InstallState::Cancelling
+                    ) {
+                        "game-install-progress"
+                    } else {
+                        "game-install-changed"
+                    };
+                    let _ = app.emit_to(window::MAIN, event, progress);
+                }
+                Err(_) if events.is_closed() => break,
+                Err(_) => {}
+            }
+        }
+    });
+}
+
+#[tauri::command]
+pub fn game_install_get(state: State<'_, AppState>, pack_id: &str) -> CommandResult<InstallView> {
+    let root = state
+        .settings
+        .lease_data_root()
+        .map_err(|error| settings_error(&error))?;
+    Ok(installer(&state)?.get(root.path(), &install_id(pack_id)?)?)
+}
+
+#[tauri::command]
+pub async fn game_install_start(
+    state: State<'_, AppState>,
+    pack_id: String,
+    pack_version: String,
+    publication_revision: u64,
+    compatibility_mode: Option<CompatibilityMode>,
+) -> CommandResult<InstallProgress> {
+    Ok(installer(&state)?
+        .prepare_pack(
+            &state.settings,
+            &state.catalog,
+            &pack_id,
+            &pack_version,
+            publication_revision,
+            compatibility_mode.unwrap_or_default(),
+        )
+        .await?)
+}
+
+#[tauri::command]
+pub fn game_install_resume(
+    state: State<'_, AppState>,
+    pack_id: &str,
+) -> CommandResult<InstallProgress> {
+    let lease = state
+        .settings
+        .lease_data_root()
+        .map_err(|error| settings_error(&error))?;
+    Ok(installer(&state)?.resume(lease, &install_id(pack_id)?)?)
+}
+
+#[tauri::command]
+pub fn game_install_repair(
+    state: State<'_, AppState>,
+    pack_id: &str,
+) -> CommandResult<InstallProgress> {
+    let lease = state
+        .settings
+        .lease_data_root()
+        .map_err(|error| settings_error(&error))?;
+    Ok(installer(&state)?.repair(lease, &install_id(pack_id)?)?)
+}
+
+#[tauri::command]
+pub fn game_install_cancel(
+    state: State<'_, AppState>,
+    operation_id: u32,
+) -> CommandResult<InstallProgress> {
+    Ok(installer(&state)?.cancel(operation_id)?)
+}
