@@ -46,7 +46,12 @@ fn a_data_root_lease_excludes_settings_relocation() {
     drop(guard);
     service.move_data_dir(&destination, &mut |_| {}).unwrap();
     assert_eq!(
-        service.lease_data_root().unwrap().path(),
+        service
+            .lease_data_root()
+            .unwrap()
+            .path()
+            .canonicalize()
+            .unwrap(),
         destination.canonicalize().unwrap()
     );
 }
