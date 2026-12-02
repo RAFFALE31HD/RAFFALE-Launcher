@@ -29,6 +29,31 @@ The process in [the quickstart](quickstart.md#manual-validation-record) produced
 
 ## Platform and release checks
 
+### Maintainer desktop smoke tests reported December 2, 2026
+
+| Platform | Observed result |
+| --- | --- |
+| Windows 11 | The Modpacks section displayed “Aucun modpack public n’est disponible.” The launcher showed no error. |
+| Ubuntu 22.04 Desktop | Both the `.deb` and the AppImage ran successfully. The Modpacks section showed the same empty state, and the launcher showed no error. |
+| macOS | Desktop testing is pending. The maintainer plans to test with a contact after the first public release. |
+
+The empty catalog covered launcher startup and the Modpacks empty state.
+
+### Maintainer installation follow-up
+
+| Scenario | Windows 11 | Ubuntu 22.04 Desktop |
+| --- | --- | --- |
+| Fabric preparation | Reached “Jeu préparé” and offered “Réparer l’installation”. | Same result. |
+| NeoForge preparation | Downloads progressed and the launcher returned `install_processor_isolation_unavailable`. The Windows processor backend is unqualified. | Downloads progressed and the launcher returned the same code. The installed `/usr/bin/bwrap` help did not list the required `--disable-userns` option. |
+| Repair after successful preparation | Selecting repair closed the launcher. | Same result. |
+| Resume after closing during preparation | The launcher offered resume on reopening. Selecting it closed the launcher. | Same result. |
+
+The catalog's “Non installé” status applies to the complete modpack. “Jeu préparé” applies to Minecraft, Java and the loader. The complete modpack installation belongs to feature 005.
+
+Resume and repair now dispatch on Tauri's async runtime, which the installation service uses to start its background job. Retest both actions with updated desktop packages. The positive Ubuntu confinement case needs a compatible Bubblewrap installation. Keep T040 open for these checks and record which Linux package is used for each result.
+
+### Qualification status
+
 | Check | Observed status |
 | --- | --- |
 | Linux native Bubblewrap write boundary | Pass with the Arch host's `/usr/bin/bwrap`. The probe allowed a write inside the owned stage and denied both direct and symlink-mediated writes to an outside sentinel. Modern Forge and NeoForge completed through this runner. A separate native test confirmed a cancelled runner left no child able to write to the stage. |

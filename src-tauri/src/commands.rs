@@ -505,7 +505,8 @@ pub async fn game_install_start(
         .await?)
 }
 
-#[tauri::command]
+// Resume and repair both start a background job on the Tokio runtime.
+#[tauri::command(async)]
 pub fn game_install_resume(
     state: State<'_, AppState>,
     pack_id: &str,
@@ -517,7 +518,7 @@ pub fn game_install_resume(
     Ok(installer(&state)?.resume(lease, &install_id(pack_id)?)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn game_install_repair(
     state: State<'_, AppState>,
     pack_id: &str,
