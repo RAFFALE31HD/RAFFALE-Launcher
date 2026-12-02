@@ -50,7 +50,7 @@ The empty catalog covered launcher startup and the Modpacks empty state.
 
 The catalog's “Non installé” status applies to the complete modpack. “Jeu préparé” applies to Minecraft, Java and the loader. The complete modpack installation belongs to feature 005.
 
-Resume and repair now dispatch on Tauri's async runtime, which the installation service uses to start its background job. Retest both actions with updated desktop packages. The positive Ubuntu confinement case needs a compatible Bubblewrap installation. Keep T040 open for these checks and record which Linux package is used for each result.
+Resume and repair dispatch on Tauri's async runtime, which the installation service uses to start its background job. The maintainer reported that the launcher still exited immediately on both actions and that the session logs contained only INFO entries. The tested package revision was not established. A Tauri IPC regression test exercises both commands with disposable stored records and checks terminal success. New CI builds record the revision at startup, and the panic hook writes a source location directly to the log when the writer is available. Retest both actions with updated desktop packages. The positive Ubuntu confinement case needs a compatible Bubblewrap installation. Keep T040 open for these checks and record the build revision and which Linux package is used for each result.
 
 ### Qualification status
 

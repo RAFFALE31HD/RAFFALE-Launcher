@@ -331,6 +331,7 @@ impl InstallationService {
         target: InstallTarget,
         work: Work,
     ) -> Result<InstallProgress, InstallFailure> {
+        let runtime = tokio::runtime::Handle::try_current().map_err(|_| ErrorCode::Internal)?;
         let storage = self.storage(lease.path())?;
         validate_instance(&target.instance).map_err(|error| InstallFailure::storage(&error))?;
         let pack = target.instance.clone();
@@ -371,7 +372,7 @@ impl InstallationService {
         active.insert(pack.clone(), operation);
         drop(active);
         let service = self.clone();
-        tokio::spawn(async move {
+        runtime.spawn(async move {
             let result = service.run(&storage, target, work, &token).await;
             drop(lease);
             service.update(&pack, |operation| {

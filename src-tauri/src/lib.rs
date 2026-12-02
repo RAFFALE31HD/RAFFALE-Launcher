@@ -4,6 +4,9 @@ mod commands;
 mod state;
 mod window;
 
+#[cfg(test)]
+mod install_ipc_tests;
+
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -26,7 +29,15 @@ pub fn run() {
         &paths::logs_dir(app_paths.default_data_dir()),
         app_paths.home_dir(),
     );
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), "launcher starting");
+    let panic_log = log_handle.clone();
+    std::panic::set_hook(Box::new(move |info| {
+        panic_log.record_panic(info.location());
+    }));
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        revision = option_env!("GITHUB_SHA").unwrap_or("local"),
+        "launcher starting"
+    );
     let log_guard = Mutex::new(Some(log_guard));
 
     let app = tauri::Builder::default()
