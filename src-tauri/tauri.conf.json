@@ -27,6 +27,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "linux": {
+      "deb": {
+        "recommends": ["bubblewrap"]
+      }
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser"

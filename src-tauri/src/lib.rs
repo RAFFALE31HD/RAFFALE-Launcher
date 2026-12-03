@@ -4,6 +4,9 @@ mod commands;
 mod state;
 mod window;
 
+#[cfg(test)]
+mod install_ipc_tests;
+
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -26,7 +29,11 @@ pub fn run() {
         &paths::logs_dir(app_paths.default_data_dir()),
         app_paths.home_dir(),
     );
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), "launcher starting");
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        revision = option_env!("GITHUB_SHA").unwrap_or("local"),
+        "launcher starting"
+    );
     let log_guard = Mutex::new(Some(log_guard));
 
     let app = tauri::Builder::default()
@@ -41,30 +48,7 @@ pub fn run() {
         // No opener permission is granted to the UI: only the core-resolved URL is opened.
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .setup(move |app| {
-            // Startup order (T044): settings → move recovery → data directory state → logs.
-            let bounds = MemoryBounds::from_probe(&SystemMemoryProbe);
-            tracing::info!(total_mib = bounds.total_mib, "memory bounds computed");
-            let accounts = AccountService::production(app_paths.accounts_file());
-            let config = app_paths.config_dir().to_path_buf();
-            let (settings, recovered) =
-                SettingsService::start(app_paths, bounds, Some(log_handle.clone()));
-            if let Ok(service) = &accounts {
-                commands::start_account_service(app.handle().clone(), service.clone());
-            }
-            let catalog = CatalogService::new(
-                CatalogSource::production(),
-                config,
-                settings.available_data_dir(),
-            );
-            commands::start_catalog_events(app.handle().clone(), &catalog, &settings);
-            app.manage(AppState::new(
-                accounts, settings, catalog, log_handle, started_at, recovered,
-            ));
-            window::create_main(app.handle())?;
-            window::spawn_ready_fallback(app.handle().clone());
-            Ok(())
-        })
+        .setup(move |app| initialize(app, app_paths, log_handle, started_at))
         .invoke_handler(tauri::generate_handler![
             commands::app_ready,
             commands::app_info,
@@ -90,6 +74,11 @@ pub fn run() {
             commands::catalog_cover,
             commands::catalog_pack_options,
             commands::catalog_set_optional,
+            commands::game_install_get,
+            commands::game_install_start,
+            commands::game_install_resume,
+            commands::game_install_repair,
+            commands::game_install_cancel,
         ])
         .build(tauri::generate_context!());
 
@@ -123,4 +112,51 @@ pub fn run() {
             drop(log_guard.lock().ok().and_then(|mut g| g.take()));
         }
     });
+}
+
+fn initialize<R: tauri::Runtime>(
+    app: &mut tauri::App<R>,
+    app_paths: AppPaths,
+    log_handle: launcher_core::logging::LogHandle,
+    started_at: Instant,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Startup order (T044): settings → move recovery → data directory state → logs.
+    let bounds = MemoryBounds::from_probe(&SystemMemoryProbe);
+    tracing::info!(total_mib = bounds.total_mib, "memory bounds computed");
+    let accounts = AccountService::production(app_paths.accounts_file());
+    let config = app_paths.config_dir().to_path_buf();
+    let (settings, recovered) = SettingsService::start(app_paths, bounds, Some(log_handle.clone()));
+    if let Ok(service) = &accounts {
+        commands::start_account_service(app.handle().clone(), service.clone());
+    }
+    let catalog = CatalogService::new(
+        CatalogSource::production(),
+        config,
+        settings.available_data_dir(),
+    );
+    commands::start_catalog_events(app.handle().clone(), &catalog, &settings);
+    let installation = launcher_core::install::service::InstallationService::new(
+        launcher_core::install::endpoints::Endpoints::production(),
+    )
+    .map_err(|_| {
+        launcher_core::install::error::InstallFailure::from(
+            launcher_core::error::ErrorCode::Internal,
+        )
+        .to_ipc()
+    });
+    if let Ok(service) = &installation {
+        commands::start_installation_events(app.handle().clone(), service);
+    }
+    app.manage(AppState::new(
+        accounts,
+        settings,
+        catalog,
+        installation,
+        log_handle,
+        started_at,
+        recovered,
+    ));
+    window::create_main(app.handle())?;
+    window::spawn_ready_fallback(app.handle().clone());
+    Ok(())
 }

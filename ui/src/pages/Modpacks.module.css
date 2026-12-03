@@ -93,3 +93,17 @@
   align-items: baseline;
   padding-top: var(--space-2);
 }
+
+.installation {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.installation p {
+  margin: 0;
+}
+
+.installSpeed {
+  margin-inline-start: 0.5rem;
+}

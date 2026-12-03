@@ -28,6 +28,11 @@
     "allow-catalog-cover",
     "allow-catalog-pack-options",
     "allow-catalog-set-optional",
+    "allow-game-install-get",
+    "allow-game-install-start",
+    "allow-game-install-resume",
+    "allow-game-install-repair",
+    "allow-game-install-cancel",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

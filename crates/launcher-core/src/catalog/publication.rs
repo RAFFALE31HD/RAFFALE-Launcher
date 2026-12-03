@@ -91,17 +91,7 @@ pub(super) fn check_version(
     }
 }
 
-pub(super) fn windows_device(component: &str) -> bool {
-    let stem = component
-        .split('.')
-        .next()
-        .unwrap_or(component)
-        .trim_end_matches(' ');
-    matches!(stem, "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
-        || (stem.len() == 4
-            && (stem.starts_with("com") || stem.starts_with("lpt"))
-            && matches!(stem.as_bytes()[3], b'1'..=b'9'))
-}
+pub(super) use crate::fsutil::windows_device;
 
 pub(super) fn valid_pack_id(id: &str) -> bool {
     !id.is_empty()

@@ -26,10 +26,32 @@ fn main() {
         "catalog_cover",
         "catalog_pack_options",
         "catalog_set_optional",
+        "game_install_get",
+        "game_install_start",
+        "game_install_resume",
+        "game_install_repair",
+        "game_install_cancel",
     ];
-    tauri_build::try_build(
-        tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(commands)),
-    )
-    .expect("tauri-build failed");
+    let attributes = tauri_build::Attributes::new()
+        .app_manifest(tauri_build::AppManifest::new().commands(commands));
+    tauri_build::try_build(with_windows_manifest(attributes)).expect("tauri-build failed");
+}
+
+fn with_windows_manifest(attributes: tauri_build::Attributes) -> tauri_build::Attributes {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
+        || std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
+    {
+        return attributes;
+    }
+
+    // tauri-build 2.7 only embeds the manifest in application binaries.
+    // Apply the same dependency to every executable, including library unit tests.
+    // https://github.com/tauri-apps/tauri/pull/16320
+    println!("cargo::rustc-link-arg=/MANIFEST:EMBED");
+    println!(
+        "cargo::rustc-link-arg=/MANIFESTDEPENDENCY:type='win32' \
+         name='Microsoft.Windows.Common-Controls' version='6.0.0.0' \
+         processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
+    );
+    attributes.windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest())
 }

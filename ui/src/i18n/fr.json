@@ -124,6 +124,21 @@
     "catalog_publication_changed": "Le catalogue a changé. Ouvrez de nouveau le modpack.",
     "catalog_option_invalid": "Cette option est indisponible. Ouvrez de nouveau le modpack.",
     "catalog_preferences_unavailable": "Impossible d’enregistrer ce choix. Vérifiez l’accès aux données du launcher, puis réessayez.",
+    "install_target_changed": "Le catalogue a changé. Actualisez la liste et choisissez de nouveau la version.",
+    "install_target_unavailable": "Cette version est indisponible. Actualisez le catalogue ou choisissez une autre version.",
+    "install_platform_unsupported": "Cette version ne prend pas en charge votre plateforme. Choisissez une version compatible.",
+    "install_java_unavailable": "Le Java requis est indisponible pour cette plateforme. Choisissez une version compatible.",
+    "install_processor_isolation_unavailable": "L’installation de ce chargeur requiert un environnement isolé. Utilisez une version compatible du launcher.",
+    "install_reference_unavailable": "Cette version du chargeur n’a pas encore été vérifiée. Choisissez une version disponible ou contactez le support.",
+    "install_network_unavailable": "Vérifiez votre connexion, puis reprenez l’installation.",
+    "install_source_unavailable": "Un fichier est indisponible chez son fournisseur. Réessayez plus tard.",
+    "install_disk_full": "Libérez de l’espace dans le dossier de données, puis réessayez.",
+    "install_data_unavailable": "Rétablissez l’accès en écriture au dossier de données dans les paramètres, puis réessayez.",
+    "install_busy": "Une opération est en cours. Attendez la fin ou annulez-la avant de réessayer.",
+    "install_operation_unknown": "Cette opération est terminée ou introuvable. Rouvrez la page Modpacks.",
+    "install_integrity_failed": "Un fichier n’a pas pu être vérifié. Réessayez ou transmettez le code au support.",
+    "install_metadata_invalid": "Les informations de cette version sont invalides. Choisissez une autre version ou contactez le support.",
+    "install_processor_failed": "La préparation du chargeur a échoué. Réessayez ou transmettez le code au support.",
     "catalog_update_required": "Mettez à jour le launcher"
   },
   "errorNotice": {
@@ -142,6 +157,36 @@
     "completed": "Le déplacement de votre dossier de données, interrompu lors de la dernière session, a été terminé.",
     "dismiss": "Fermer"
   },
+  "installation": {
+    "compatibility": {
+      "offer": "Utiliser le mode x64",
+      "title": "Jouer en mode de compatibilité x64",
+      "details": "Le lanceur téléchargera le Java et les bibliothèques x64 pour cette version du jeu.",
+      "confirm": "Continuer en x64",
+      "cancel": "Annuler"
+    },
+    "prepare": "Préparer le jeu",
+    "resume": "Reprendre l’installation",
+    "verify": "Vérifier les fichiers du jeu",
+    "repair": "Réparer les fichiers du jeu",
+    "cancel": "Annuler l’installation",
+    "ready": "Jeu préparé",
+    "needsRepair": "Jeu à réparer",
+    "cancelling": "Annulation en cours…",
+    "cancelled": "Installation annulée.",
+    "fileCount": "{{completed}} fichiers",
+    "fileProgress": "{{completed}} sur {{total}} fichiers",
+    "speed": "{{rate}} Mo/s",
+    "phase": {
+      "resolving": "Vérification de la version…",
+      "downloading": "Téléchargement des fichiers…",
+      "verifying": "Vérification des empreintes…",
+      "extracting": "Extraction des fichiers…",
+      "processing": "Préparation du chargeur…",
+      "finalizing": "Finalisation de l’installation…",
+      "checking": "Vérification de l’installation…"
+    }
+  },
   "catalog": {
     "refresh": "Actualiser",
     "retry": "Réessayer",
@@ -154,7 +199,7 @@
     "noOptions": "Ce modpack ne propose aucun fichier optionnel.",
     "gameVersion": "Minecraft {{version}}",
     "localState": {
-      "not_installed": "Non installé",
+      "not_installed": "Modpack non installé",
       "up_to_date": "À jour",
       "update_available": "Mise à jour disponible",
       "unavailable": "État local indisponible"

@@ -395,6 +395,27 @@ impl CatalogService {
         .map_err(|_| ErrorCode::CatalogPreferencesUnavailable)?
     }
 
+    /// Resolve only the exact verified release selected by the caller.
+    pub async fn installation_release(
+        &self,
+        pack_id: &str,
+        pack_version: &str,
+        revision: u64,
+    ) -> Result<Arc<Manifest>, CatalogIssue> {
+        self.initialize().await;
+        {
+            let state = self.0.state.lock().await;
+            if pack(&state, pack_id, revision)?.current_version != pack_version {
+                return Err(ErrorCode::CatalogPublicationChanged.into());
+            }
+        }
+        let release = self.release(pack_id, revision).await?;
+        if release.version != pack_version {
+            return Err(ErrorCode::CatalogPublicationChanged.into());
+        }
+        Ok(release)
+    }
+
     async fn release(&self, pack_id: &str, revision: u64) -> Result<Arc<Manifest>, CatalogIssue> {
         self.initialize().await;
         let reference = {

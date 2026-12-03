@@ -24,7 +24,7 @@ it("shows signed publication cards and replaces them on refresh", async () => {
   }, { shouldMockEvents: true });
   render(<Modpacks />);
   await screen.findByRole("heading", { name: "Ancien" });
-  expect(screen.getByText("Non installé")).toBeTruthy();
+  expect(screen.getByText("Modpack non installé")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Actualiser" }));
   await screen.findByRole("heading", { name: "Nouveau" });
   expect(screen.queryByRole("heading", { name: "Ancien" })).toBeNull();

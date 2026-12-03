@@ -62,6 +62,21 @@ const ERROR_CODES = [
   "catalog_publication_changed",
   "catalog_option_invalid",
   "catalog_preferences_unavailable",
+  "install_target_changed",
+  "install_target_unavailable",
+  "install_platform_unsupported",
+  "install_java_unavailable",
+  "install_processor_isolation_unavailable",
+  "install_reference_unavailable",
+  "install_network_unavailable",
+  "install_source_unavailable",
+  "install_disk_full",
+  "install_data_unavailable",
+  "install_busy",
+  "install_operation_unknown",
+  "install_integrity_failed",
+  "install_metadata_invalid",
+  "install_processor_failed",
 ] as const satisfies readonly ErrorCode[];
 
 // Compile-time guard: a code added in the core but missing above fails `tsc`.
@@ -190,6 +205,36 @@ export function errorMessage(t: TFunction, error: IpcError, params: Record<strin
       return t("errors.catalog_option_invalid");
     case "catalog_preferences_unavailable":
       return t("errors.catalog_preferences_unavailable");
+    case "install_target_changed":
+      return t("errors.install_target_changed");
+    case "install_target_unavailable":
+      return t("errors.install_target_unavailable");
+    case "install_platform_unsupported":
+      return t("errors.install_platform_unsupported");
+    case "install_java_unavailable":
+      return t("errors.install_java_unavailable");
+    case "install_processor_isolation_unavailable":
+      return t("errors.install_processor_isolation_unavailable");
+    case "install_reference_unavailable":
+      return t("errors.install_reference_unavailable");
+    case "install_network_unavailable":
+      return t("errors.install_network_unavailable");
+    case "install_source_unavailable":
+      return t("errors.install_source_unavailable");
+    case "install_disk_full":
+      return t("errors.install_disk_full");
+    case "install_data_unavailable":
+      return t("errors.install_data_unavailable");
+    case "install_busy":
+      return t("errors.install_busy");
+    case "install_operation_unknown":
+      return t("errors.install_operation_unknown");
+    case "install_integrity_failed":
+      return t("errors.install_integrity_failed");
+    case "install_metadata_invalid":
+      return t("errors.install_metadata_invalid");
+    case "install_processor_failed":
+      return t("errors.install_processor_failed");
     default: {
       const unreachable: never = error.code;
       return unreachable;
