@@ -45,12 +45,10 @@ The empty catalog covered launcher startup and the Modpacks empty state.
 | --- | --- | --- |
 | Fabric preparation | Reached “Jeu préparé” and offered “Réparer l’installation”. | Same result. |
 | NeoForge preparation | Downloads progressed and the launcher returned `install_processor_isolation_unavailable`. The Windows processor backend is unqualified. | Downloads progressed and the launcher returned the same code. The installed `/usr/bin/bwrap` help did not list the required `--disable-userns` option. |
-| Repair after successful preparation | Selecting repair closed the launcher. | Same result. |
-| Resume after closing during preparation | The launcher offered resume on reopening. Selecting it closed the launcher. | Same result. |
 
-The catalog's “Non installé” status applies to the complete modpack. “Jeu préparé” applies to Minecraft, Java and the loader. The complete modpack installation belongs to feature 005.
+The maintainer reinstalled the launcher and confirmed that continuing and resuming installation work. After preparation, the launcher showed “Jeu préparé”, “Non installé” and a repair button. The catalog now labels the separate pack state “Modpack non installé”. A ready game offers “Vérifier les fichiers du jeu”. The repair service verifies those files and restores missing or corrupt files. The complete modpack installation belongs to feature 005.
 
-Resume and repair dispatch on Tauri's async runtime, which the installation service uses to start its background job. The maintainer reported that the launcher still exited immediately on both actions and that the session logs contained only INFO entries. The tested package revision was not established. A Tauri IPC regression test exercises both commands with disposable stored records and checks terminal success. New CI builds record the revision at startup, and the panic hook writes a source location directly to the log when the writer is available. Retest both actions with updated desktop packages. The positive Ubuntu confinement case needs a compatible Bubblewrap installation. Keep T040 open for these checks and record the build revision and which Linux package is used for each result.
+Resume and repair dispatch on Tauri's async runtime. A Tauri IPC regression test exercises both commands with disposable stored records and checks terminal success. CI builds record the revision at startup. Packaged repair with a deliberately corrupted file still needs a recorded result. The positive Ubuntu confinement case also needs a compatible Bubblewrap installation. Keep T040 open for these checks and record the build revision and which Linux package is used for each result.
 
 ### Qualification status
 

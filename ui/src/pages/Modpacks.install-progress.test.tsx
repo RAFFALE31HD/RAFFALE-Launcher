@@ -49,13 +49,14 @@ it.each([
   expect(screen.getByRole("button", { name: "Reprendre l’installation" })).toBeTruthy();
 });
 
-it("reconciles cancellation and resumes the persisted preparation", async () => {
+it("shows game readiness after resume independently of the modpack status", async () => {
   const cancel = vi.fn();
   const resume = vi.fn();
   let snapshot = operation;
+  let readiness = "incomplete";
   mockIPC((command, args) => {
     if (command === "catalog_get" || command === "catalog_refresh") return publication;
-    if (command === "game_install_get") return { packId: "fabric", packVersion: "2", readiness: "incomplete", operation: snapshot };
+    if (command === "game_install_get") return { packId: "fabric", packVersion: "2", readiness, operation: snapshot };
     if (command === "game_install_cancel") {
       cancel(args);
       return { ...operation, state: "cancelling", snapshotRevision: 3 };
@@ -76,4 +77,11 @@ it("reconciles cancellation and resumes the persisted preparation", async () => 
   await user.click(await screen.findByRole("button", { name: "Reprendre l’installation" }));
   expect(resume).toHaveBeenCalledExactlyOnceWith({ packId: "fabric" });
   expect(await screen.findByRole("button", { name: "Annuler l’installation" })).toBeTruthy();
+  readiness = "ready";
+  snapshot = { ...operation, operationId: 2, snapshotRevision: 2, state: "succeeded" };
+  await act(async () => { await emit("game-install-changed", snapshot); });
+  expect(await screen.findByText("Jeu préparé")).toBeTruthy();
+  expect(screen.getByText("Modpack non installé")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Vérifier les fichiers du jeu" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Réparer les fichiers du jeu" })).toBeNull();
 });

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use super::redact::Redactor;
-use crate::timefmt::{Date, rfc3339_utc, utc_date};
+use crate::timefmt::{Date, utc_date};
 
 /// Upper bound of what is kept in memory while suspended (e.g. during a data directory move).
 const MAX_SUSPENDED_BYTES: usize = 1024 * 1024;
@@ -131,24 +131,6 @@ impl RotatingWriter {
     pub fn retarget(&self, dir: &Path) {
         self.suspend();
         self.resume(dir);
-    }
-
-    pub(super) fn record_panic(&self, location: Option<&std::panic::Location<'_>>) {
-        let Ok(mut state) = self.state.try_lock() else {
-            return;
-        };
-        if state.suspended {
-            return;
-        }
-        let site = location.map_or_else(
-            || "unknown location".into(),
-            |site| {
-                let file = site.file().rsplit(['/', '\\']).next().unwrap_or_default();
-                format!("{file}:{}:{}", site.line(), site.column())
-            },
-        );
-        let time = rfc3339_utc(state.clock.now());
-        state.write_redacted(format!("{time} ERROR Rust panic at {site}\n").as_bytes());
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

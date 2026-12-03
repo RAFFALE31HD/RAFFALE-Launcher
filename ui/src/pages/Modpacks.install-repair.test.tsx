@@ -36,7 +36,7 @@ it("repairs the pinned installation and offers cancellation while checking files
     return null;
   }, { shouldMockEvents: true });
   render(<Modpacks />);
-  await userEvent.click(await screen.findByRole("button", { name: "Réparer l’installation" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Réparer les fichiers du jeu" }));
   expect(await screen.findByText("Vérification de l’installation…")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Annuler l’installation" })).toBeTruthy();
   expect(repair).toHaveBeenCalledExactlyOnceWith({ packId: "fabric" });
@@ -45,6 +45,6 @@ it("repairs the pinned installation and offers cancellation while checking files
   await act(async () => {
     await emit("game-install-changed", { ...checking, state: "cancelled", snapshotRevision: 3 });
   });
-  await userEvent.click(await screen.findByRole("button", { name: "Réparer l’installation" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Réparer les fichiers du jeu" }));
   expect(repair).toHaveBeenCalledTimes(2);
 });

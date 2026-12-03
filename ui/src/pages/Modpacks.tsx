@@ -228,7 +228,9 @@ function InstallControls({ packId, packVersion, revision }: { packId: string; pa
       ) : null}
       {!active && (ready || needsRepair) ? (
         <button className={styles.button} type="button" disabled={requesting}
-          onClick={() => void act(() => gameInstallRepair(packId))}>{t("installation.repair")}</button>
+          onClick={() => void act(() => gameInstallRepair(packId))}>
+          {needsRepair ? t("installation.repair") : t("installation.verify")}
+        </button>
       ) : null}
     </div>
   );

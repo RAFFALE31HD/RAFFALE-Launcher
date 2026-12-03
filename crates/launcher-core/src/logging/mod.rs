@@ -47,11 +47,6 @@ impl LogHandle {
     pub fn retarget(&self, dir: &Path) {
         self.writer.retarget(dir);
     }
-
-    /// Record only the Rust source location, without the panic payload.
-    pub fn record_panic(&self, location: Option<&std::panic::Location<'_>>) {
-        self.writer.record_panic(location);
-    }
 }
 
 /// Install the global `tracing` subscriber writing to `log_dir` (INFO and above, RFC 3339 UTC

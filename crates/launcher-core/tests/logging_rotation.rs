@@ -266,17 +266,3 @@ fn every_write_is_redacted() {
         "path=~/games\n"
     );
 }
-
-#[test]
-fn panic_location_is_written_without_waiting_for_the_tracing_queue() {
-    use launcher_core::logging::LogHandle;
-
-    let tmp = tempfile::tempdir().unwrap();
-    let clock = FakeClock::at(NOON_2026_11_25);
-    let log = LogHandle::from_writer(writer(tmp.path(), RotationPolicy::default(), &clock));
-    log.record_panic(Some(std::panic::Location::caller()));
-    let files = log_files(tmp.path());
-    assert_eq!(files.len(), 1);
-    let text = fs::read_to_string(tmp.path().join(&files[0])).unwrap();
-    assert!(text.contains("ERROR Rust panic at logging_rotation.rs:"));
-}

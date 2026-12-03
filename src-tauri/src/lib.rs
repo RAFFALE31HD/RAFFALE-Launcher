@@ -29,10 +29,6 @@ pub fn run() {
         &paths::logs_dir(app_paths.default_data_dir()),
         app_paths.home_dir(),
     );
-    let panic_log = log_handle.clone();
-    std::panic::set_hook(Box::new(move |info| {
-        panic_log.record_panic(info.location());
-    }));
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         revision = option_env!("GITHUB_SHA").unwrap_or("local"),

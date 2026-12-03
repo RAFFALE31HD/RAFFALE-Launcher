@@ -167,7 +167,8 @@
     },
     "prepare": "Préparer le jeu",
     "resume": "Reprendre l’installation",
-    "repair": "Réparer l’installation",
+    "verify": "Vérifier les fichiers du jeu",
+    "repair": "Réparer les fichiers du jeu",
     "cancel": "Annuler l’installation",
     "ready": "Jeu préparé",
     "needsRepair": "Jeu à réparer",
@@ -198,7 +199,7 @@
     "noOptions": "Ce modpack ne propose aucun fichier optionnel.",
     "gameVersion": "Minecraft {{version}}",
     "localState": {
-      "not_installed": "Non installé",
+      "not_installed": "Modpack non installé",
       "up_to_date": "À jour",
       "update_available": "Mise à jour disponible",
       "unavailable": "État local indisponible"
