@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs};
 
 use launcher_core::{
     error::ErrorCode,
@@ -187,8 +187,7 @@ fn confinement_refuses_redirected_roots_and_preserves_links_inside_a_retained_ga
     );
     assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 1);
 
-    let other = Path::new("instances/redirect");
-    symlink(outside.path(), storage.root().join(other)).unwrap();
+    symlink(outside.path(), storage.root().join("instances/redirect")).unwrap();
     assert!(open_folder(&storage, Some("redirect"), None).is_err());
 }
 
