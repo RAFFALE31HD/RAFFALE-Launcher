@@ -34,7 +34,7 @@ fn a_data_root_lease_excludes_settings_relocation() {
     let destination = temp.path().join("next-data");
     std::fs::create_dir(&destination).unwrap();
     let guard = service.lease_data_root().unwrap();
-    assert_eq!(guard.path(), service.data_dir());
+    assert_eq!(guard.path(), service.data_dir().canonicalize().unwrap());
     assert_eq!(
         service
             .move_data_dir(&destination, &mut |_| {})

@@ -10,6 +10,8 @@ use crate::{
     install::{archive::RelativePath, storage::Storage},
 };
 
+use super::store::sync_parents;
+
 #[derive(Debug)]
 pub(crate) struct Publication {
     pub catalog: Catalog,
@@ -143,18 +145,9 @@ impl VerifiedRelease {
         let path = storage
             .prepare(&evidence_path(&id)?)
             .map_err(|_| unavailable)?;
-        let parent = path.parent().ok_or(unavailable)?;
         write_atomic(&path, &bytes).map_err(|_| unavailable)?;
         // Persist the directory entries created by prepare and the final rename.
-        #[cfg(unix)]
-        for directory in parent.ancestors() {
-            fs::File::open(directory)
-                .and_then(|file| file.sync_all())
-                .map_err(|_| unavailable)?;
-            if directory == storage.root() {
-                break;
-            }
-        }
+        sync_parents(&storage, &path).map_err(|_| unavailable)?;
         Ok(id)
     }
 
