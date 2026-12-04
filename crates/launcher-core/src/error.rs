@@ -83,6 +83,9 @@ pub enum ErrorCode {
     InstallIntegrityFailed,
     InstallMetadataInvalid,
     InstallProcessorFailed,
+    ModpackRetentionFailed,
+    ModpackConfirmationExpired,
+    ModpackUnmanagedConflict,
 }
 
 /// Serializable error crossing the IPC boundary: `{ code, params }`.
@@ -187,7 +190,7 @@ pub enum CoreError {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 73] = [
+    pub const ALL: [Self; 76] = [
         Self::MemoryOutOfRange,
         Self::DataDirSame,
         Self::DataDirNested,
@@ -261,6 +264,9 @@ impl ErrorCode {
         Self::InstallIntegrityFailed,
         Self::InstallMetadataInvalid,
         Self::InstallProcessorFailed,
+        Self::ModpackRetentionFailed,
+        Self::ModpackConfirmationExpired,
+        Self::ModpackUnmanagedConflict,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -338,6 +344,9 @@ impl ErrorCode {
             Self::InstallIntegrityFailed => "install_integrity_failed",
             Self::InstallMetadataInvalid => "install_metadata_invalid",
             Self::InstallProcessorFailed => "install_processor_failed",
+            Self::ModpackRetentionFailed => "modpack_retention_failed",
+            Self::ModpackConfirmationExpired => "modpack_confirmation_expired",
+            Self::ModpackUnmanagedConflict => "modpack_unmanaged_conflict",
         }
     }
 }
@@ -399,7 +408,7 @@ mod tests {
     use super::*;
 
     /// Must match contracts/ipc.md "Error codes" exactly.
-    const CONTRACT_CODES: [&str; 73] = [
+    const CONTRACT_CODES: [&str; 76] = [
         "memory_out_of_range",
         "data_dir_same",
         "data_dir_nested",
@@ -473,6 +482,9 @@ mod tests {
         "install_integrity_failed",
         "install_metadata_invalid",
         "install_processor_failed",
+        "modpack_retention_failed",
+        "modpack_confirmation_expired",
+        "modpack_unmanaged_conflict",
     ];
 
     #[test]

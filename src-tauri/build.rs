@@ -31,6 +31,17 @@ fn main() {
         "game_install_resume",
         "game_install_repair",
         "game_install_cancel",
+        "modpack_instances_get",
+        "modpack_install",
+        "modpack_update",
+        "modpack_confirm_overwrite",
+        "modpack_resume",
+        "modpack_repair",
+        "modpack_cancel",
+        "modpack_instance_options",
+        "modpack_set_optional",
+        "modpack_open_folder",
+        "modpack_delete",
     ];
     let attributes = tauri_build::Attributes::new()
         .app_manifest(tauri_build::AppManifest::new().commands(commands));

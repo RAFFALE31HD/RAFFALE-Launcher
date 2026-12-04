@@ -6,6 +6,12 @@ mod window;
 
 #[cfg(test)]
 mod install_ipc_tests;
+#[cfg(test)]
+mod modpack_ipc_tests;
+#[cfg(test)]
+mod modpack_manage_ipc_tests;
+#[cfg(test)]
+mod modpack_update_ipc_tests;
 
 use std::sync::Mutex;
 use std::time::Instant;
@@ -45,41 +51,11 @@ pub fn run() {
                 window::bring_to_front(&main);
             }
         }))
-        // No opener permission is granted to the UI: only the core-resolved URL is opened.
+        // The opener receives only core-authorized URLs and folders.
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| initialize(app, app_paths, log_handle, started_at))
-        .invoke_handler(tauri::generate_handler![
-            commands::app_ready,
-            commands::app_info,
-            commands::social_links_list,
-            commands::social_link_open,
-            commands::settings_get,
-            commands::settings_set_max_memory,
-            commands::data_dir_pick,
-            commands::data_dir_move,
-            commands::data_dir_adopt,
-            commands::logs_open_folder,
-            commands::accounts_list,
-            commands::accounts_add,
-            commands::accounts_attempt,
-            commands::accounts_use_device_code,
-            commands::accounts_cancel,
-            commands::accounts_avatar,
-            commands::accounts_select,
-            commands::accounts_remove,
-            commands::accounts_retry,
-            commands::catalog_get,
-            commands::catalog_refresh,
-            commands::catalog_cover,
-            commands::catalog_pack_options,
-            commands::catalog_set_optional,
-            commands::game_install_get,
-            commands::game_install_start,
-            commands::game_install_resume,
-            commands::game_install_repair,
-            commands::game_install_cancel,
-        ])
+        .invoke_handler(invoke_handler())
         .build(tauri::generate_context!());
 
     let app = match app {
@@ -112,6 +88,52 @@ pub fn run() {
             drop(log_guard.lock().ok().and_then(|mut g| g.take()));
         }
     });
+}
+
+fn invoke_handler<R: tauri::Runtime>()
+-> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        commands::app_ready,
+        commands::app_info,
+        commands::social_links_list,
+        commands::social_link_open,
+        commands::settings_get,
+        commands::settings_set_max_memory,
+        commands::data_dir_pick,
+        commands::data_dir_move,
+        commands::data_dir_adopt,
+        commands::logs_open_folder,
+        commands::accounts_list,
+        commands::accounts_add,
+        commands::accounts_attempt,
+        commands::accounts_use_device_code,
+        commands::accounts_cancel,
+        commands::accounts_avatar,
+        commands::accounts_select,
+        commands::accounts_remove,
+        commands::accounts_retry,
+        commands::catalog_get,
+        commands::catalog_refresh,
+        commands::catalog_cover,
+        commands::catalog_pack_options,
+        commands::catalog_set_optional,
+        commands::game_install_get,
+        commands::game_install_start,
+        commands::game_install_resume,
+        commands::game_install_repair,
+        commands::game_install_cancel,
+        commands::modpack_instances_get,
+        commands::modpack_install,
+        commands::modpack_update,
+        commands::modpack_confirm_overwrite,
+        commands::modpack_resume,
+        commands::modpack_repair,
+        commands::modpack_cancel,
+        commands::modpack_instance_options,
+        commands::modpack_set_optional,
+        commands::modpack_open_folder,
+        commands::modpack_delete,
+    ]
 }
 
 fn initialize<R: tauri::Runtime>(
@@ -147,7 +169,7 @@ fn initialize<R: tauri::Runtime>(
     if let Ok(service) = &installation {
         commands::start_installation_events(app.handle().clone(), service);
     }
-    app.manage(AppState::new(
+    let state = AppState::new(
         accounts,
         settings,
         catalog,
@@ -155,7 +177,11 @@ fn initialize<R: tauri::Runtime>(
         log_handle,
         started_at,
         recovered,
-    ));
+    );
+    if let Ok(service) = &state.modpacks {
+        commands::start_modpack_events(app.handle().clone(), service);
+    }
+    app.manage(state);
     window::create_main(app.handle())?;
     window::spawn_ready_fallback(app.handle().clone());
     Ok(())

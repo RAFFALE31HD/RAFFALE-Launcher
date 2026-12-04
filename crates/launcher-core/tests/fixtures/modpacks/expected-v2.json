@@ -1,0 +1,10 @@
+{
+  "config/direct.properties": "direct-override.txt",
+  "config/forced.properties": "forced-v2.txt",
+  "config/optional.properties": "optional-config.txt",
+  "config/preserved.properties": "preserved-v2.txt",
+  "mods/added.jar": "added.txt",
+  "mods/changed.jar": "changed-v2.txt",
+  "mods/optional.jar": "optional-mod.txt",
+  "mods/stable.jar": "stable.txt"
+}
