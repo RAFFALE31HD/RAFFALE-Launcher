@@ -47,12 +47,16 @@ pub(super) enum Refresh {
     Published(Publication),
 }
 
+/// Return the build-time catalog public key as raw Minisign Base64, if configured.
+pub fn production_catalog_key() -> Option<&'static str> {
+    option_env!("RAFFALE_CATALOG_PUBLIC_KEY")
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+}
+
 impl CatalogSource {
     pub fn production() -> Result<Self, ErrorCode> {
-        let public_key = option_env!("RAFFALE_CATALOG_PUBLIC_KEY")
-            .map(str::trim)
-            .filter(|key| !key.is_empty())
-            .ok_or(ErrorCode::CatalogNotConfigured)?;
+        let public_key = production_catalog_key().ok_or(ErrorCode::CatalogNotConfigured)?;
         let url = option_env!("RAFFALE_CATALOG_URL")
             .filter(|url| !url.is_empty())
             .unwrap_or(CATALOG_URL);

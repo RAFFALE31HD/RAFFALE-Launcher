@@ -10,9 +10,9 @@ Add `crates/pack-cli` as a Rust workspace binary that prepares and signs launche
 
 ## Technical Context
 
-**Language/Version**: Stable Rust, edition 2024. Preserve the launcher's Rust 1.90 baseline. The opt-in S3 build requires Rust 1.94.1 or newer and gets a separate SDK-enabled test lane. [Workspace](../../Cargo.toml) · [Dependency evidence](research.md#r7-dependencies-and-toolchains)
+**Language/Version**: Stable Rust, edition 2024. Keep the workspace's declared Rust 1.90 floor and leave the existing core dependency graph intact. The existing locked `sysinfo` dependency already declares Rust 1.95, including in the default CLI graph through the core. The optional S3 SDK declares Rust 1.94.1 and gets a separate SDK-enabled test lane. Both CLI graphs are built on the repository's current stable toolchain. [Workspace](../../Cargo.toml) · [Dependency evidence](research.md#r7-dependencies-and-toolchains)
 
-**Primary Dependencies**: Add `clap` 4.6.10 with derive, `toml` 1.2.3+spec-1.1.0, `minisign` 0.10.0 and `rpassword` 7.5.5 to the CLI. Add `base64` 0.23.1 when implementing the GitHub adapter. The optional `s3` feature adds `aws-sdk-s3` 1.163.0 and `aws-config` 1.13.4. Reuse locked serialization, HTTP, hashing, secrecy, ZIP and testing dependencies. [Registry and changelog review](research.md#r7-dependencies-and-toolchains)
+**Primary Dependencies**: Add `clap` 4.6.10 with derive, `toml` 1.2.3+spec-1.1.0, `minisign` 0.10.0 and `rpassword` 7.5.5 to the CLI. Use `md-5` 0.11.0 only to verify legacy CurseForge checksums alongside strong digests, and `base64` 0.23.1 in the GitHub adapter. The optional `s3` feature adds `aws-sdk-s3` 1.163.0 and `aws-config` 1.13.4. Reuse locked serialization, HTTP, hashing, secrecy, ZIP and testing dependencies. [Registry and changelog review](research.md#r7-dependencies-and-toolchains)
 
 **Storage**: Maintainer-supplied input directory, confined publisher workspace with staged output and retry receipts, and configured public publication storage. Use authorized private storage for restricted content after feature 007. The signing key remains external to generated artifacts. [Data model](data-model.md)
 
@@ -76,4 +76,4 @@ docs/release-keys.md            # existing key custody and role separation
 
 ## Complexity Tracking
 
-No constitution exceptions. Keep separate stages for immutable transfer and catalog activation to meet the existing consumer contract. The S3 adapter is opt-in because the latest SDK has a higher Rust floor than the launcher workspace.
+No constitution exceptions. Keep separate stages for immutable transfer and catalog activation to meet the existing consumer contract. Keep the S3 adapter opt-in so the default CLI and launcher builds do not pull in the AWS SDK. The SDK's declared Rust floor exceeds the workspace metadata floor.

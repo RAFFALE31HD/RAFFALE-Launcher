@@ -9,9 +9,9 @@ use url::Url;
 
 use super::{
     cache,
-    cover::{COVER_LIMIT, normalize},
+    cover::{COVER_LIMIT, normalize_cover},
     installed::installed_state,
-    manifest::{MANIFEST_LIMIT, Manifest, decode_manifest},
+    manifest::{MANIFEST_LIMIT, Manifest, decode_referenced_manifest},
     preferences::Preferences,
     publication::{PackEntry, valid_pack_id},
     source::{CatalogSource, Publication, Refresh, digest},
@@ -305,7 +305,7 @@ impl CatalogService {
             .await
         {
             Ok(raw) if digest(&raw) == image.sha256 => {
-                tokio::task::spawn_blocking(move || normalize(&raw))
+                tokio::task::spawn_blocking(move || normalize_cover(&raw))
                     .await
                     .ok()
                     .flatten()
@@ -426,7 +426,8 @@ impl CatalogService {
                 .iter()
                 .find(|(key, _)| *key == entry.manifest.sha256)
             {
-                return bound_release(release.clone(), entry);
+                release.validate_identity(entry)?;
+                return Ok(release.clone());
             }
             self.progress(
                 &state,
@@ -453,23 +454,14 @@ impl CatalogService {
         }
         let hash = reference.sha256.clone();
         let release = tokio::task::spawn_blocking(move || {
-            if digest(&bytes) != hash {
-                return Err(ErrorCode::ManifestHashMismatch.into());
-            }
-            decode_manifest(&bytes).map(Arc::new)
+            decode_referenced_manifest(&bytes, &reference).map(Arc::new)
         })
         .await
         .map_err(|_| ErrorCode::ManifestInvalid)??;
         let mut state = self.0.state.lock().await;
-        let release = bound_release(release, pack(&state, pack_id, revision)?)?;
-        if !state
-            .releases
-            .iter()
-            .any(|(key, _)| *key == reference.sha256)
-        {
-            state
-                .releases
-                .push_back((reference.sha256, release.clone()));
+        release.validate_identity(pack(&state, pack_id, revision)?)?;
+        if !state.releases.iter().any(|(key, _)| *key == hash) {
+            state.releases.push_back((hash, release.clone()));
             if state.releases.len() > 2 {
                 state.releases.pop_front();
             }
@@ -535,14 +527,6 @@ fn cards(publication: &Publication, root: Option<&Path>) -> Vec<PackCard> {
             }),
         })
         .collect()
-}
-
-fn bound_release(release: Arc<Manifest>, entry: &PackEntry) -> Result<Arc<Manifest>, CatalogIssue> {
-    if release.matches(entry) {
-        Ok(release)
-    } else {
-        Err(ErrorCode::ManifestIdentityMismatch.into())
-    }
 }
 
 fn options_view(

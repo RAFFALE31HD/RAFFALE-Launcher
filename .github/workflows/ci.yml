@@ -83,6 +83,27 @@ jobs:
       - name: Frontend tests
         run: pnpm -C ui test
 
+  pack-cli-s3:
+    name: pack-cli (S3)
+    runs-on: ubuntu-22.04
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install stable Rust with Clippy
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: pack-cli-s3
+      - uses: taiki-e/install-action@18101caa61cb89118e2ee749786f33c6d1f8a8cb # v2.90.9
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Clippy with the S3 adapter
+        run: cargo clippy -p pack-cli --features s3 --all-targets --locked -- -D warnings
+      - name: Test S3 with fixture adapters
+        run: cargo nextest run -p pack-cli --features s3 --locked
+
   bundle:
     name: bundle (${{ matrix.name }})
     needs: check

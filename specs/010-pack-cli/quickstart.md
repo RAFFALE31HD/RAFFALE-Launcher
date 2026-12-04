@@ -33,6 +33,16 @@ cargo run --locked -p pack-cli -- --test-public-key "$PACK_TEST_PUBKEY" sign --b
 
 Verify that v2 identifies the expected mod additions, changes and removals. Check that dead URLs and wrong hashes fail with a non-zero exit and safe English output. Confirm no fixture secret appears in captured output or generated files. Deploy the public fixture bundles through the existing test hosting workflow, preserving prior immutable files, and verify the launcher accepts each signed catalog. Once feature 005 is available, install v1 and update to v2 with the desktop packages.
 
+### Authoring and bundle layout
+
+Use the [v1 fixture](../../crates/pack-cli/tests/fixtures/public/v1.toml) as the TOML template. Set `pack_id`, `release_version`, `minecraft_version`, `loader`, `loader_version`, `name` and `description`. Declare each destination in `[[files]]` with exactly one source: `local`, `url`, `modrinth` or `curseforge`. Local paths are relative to the TOML file unless supplied as explicit absolute paths. For local files, covers and explicit CurseForge CDN URLs, record redistribution permission with `redistribution_evidence`. A cover uses `[cover]` with `local` and `redistribution_evidence`. Set `default_enabled` for optional entries and use `force_overwrite` only under `config/`.
+
+Pass the complete approved HTTPS `catalog.json` URL to `--origin`. Choose a new output directory inside the publisher workspace. Upload only the declared artifacts under `public/`. Keep `control/` and publisher-private resolution receipts out of deployment packages. Use an explicit empty `--bootstrap` for the first release, or use the prior signed bundle as `--baseline`.
+
+Modrinth IDs use the public API and need no token. CurseForge IDs require authorized API access through `PACK_CLI_CURSEFORGE_API_KEY`. The exact file must be eligible for third-party distribution and carry a provider-issued URL. A denied flag or a withheld URL cannot be worked around by deriving a CDN link. An explicit CurseForge CDN URL requires independently recorded permission. For provider entries, rebuild into another output directory under the same publisher parent to reuse the exact release lock under `.pack-cli-resolutions/`. Use `--refresh-resolution` only after reviewing the authoring changes. For `.mrpack` imports, specify `--mrpack` or `mrpack` in TOML, choose an exact matching runtime and loader, and supply `override_redistribution_evidence` for bundled overrides. Imported optional files default to disabled.
+
+Load the catalog signing key from `PACK_CLI_SIGNING_KEY` or a file outside any checkout. Use the no-echo prompt locally. In CI use `--non-interactive` with the passphrase supplied via the protected `PACK_CLI_SIGNING_PASSPHRASE` environment variable. [Key custody](../../docs/release-keys.md#catalog-signing-key-minisign)
+
 ## Providers, import and publication
 
 | Scenario | Expected observation |
@@ -55,3 +65,5 @@ Use a disposable target serving the v1 baseline and matching the v2 bundle's con
 ```
 
 For GitHub Actions, keep pack inputs in the modpacks repository, run a pinned pack-cli build, use a protected publishing environment, and grant only the target permissions required. Use short-lived AWS credentials through the [standard chain](https://docs.aws.amazon.com/sdk-for-rust/latest/dg/credproviders.html), with [OIDC for Actions](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) where configured. Use secret environment inputs for noninteractive signing and omit private staging from shared artifacts.
+
+Keep the same bundle and its control files while retrying an incomplete publication. For GitHub, deploy the exact reported commit and retry activation if the serving origin is still behind. For S3, exclude `__raffale_control/` from public delivery and preserve the publisher's lease and receipt until public readback completes. Retry the exact previously reviewed candidate or follow the [S3 conditional recovery rules](contracts/publication.md#s3) when the observed state is unexpected. An abort of an already-committed bootstrap leaves the active release in place.
