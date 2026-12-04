@@ -111,7 +111,7 @@ description: "Dependency-ordered implementation tasks for Microsoft multi-accoun
 Local verification passed on Linux: Rust formatting, workspace Clippy, workspace Nextest, UI typecheck, UI lint, UI tests and frontend build. The generated IPC bindings are identical after a fresh test run.
 
 - T036 remains open for the GitHub Actions matrix and the committed-binding comparison. The workflow configuration and local binding regeneration were verified.
-- T037 remains open. The Mojang review form has been submitted and approval is pending. Record live provider and native vault results after approval.
+- Mojang approved the submitted application ID. The maintainer confirmed the live browser sign-in and account persistence and removal. T037 remains open for the remaining checks in the [live validation record](validation.md).
 
 ## Dependencies & Execution Order
 
