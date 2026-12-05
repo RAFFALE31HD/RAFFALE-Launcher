@@ -6,8 +6,8 @@ use super::{
     endpoints::valid_payload_url,
     portable_path::{canonical_destination, insert_destination},
     publication::{
-        Loader, MAX_EXACT_INTEGER, PackEntry, Reference, check_version, optional, public_access,
-        valid_hash, valid_pack_id, valid_version,
+        Loader, MAX_EXACT_INTEGER, PackEntry, check_version, optional, public_access, valid_hash,
+        valid_pack_id, valid_version,
     },
     source::digest,
 };
@@ -145,16 +145,16 @@ impl Manifest {
 
 /// Verify the exact manifest bytes and bind the decoded release to a validated catalog entry.
 pub fn validate_manifest_binding(raw: &[u8], pack: &PackEntry) -> Result<Manifest, CatalogIssue> {
-    let manifest = decode_referenced_manifest(raw, &pack.manifest)?;
+    let manifest = decode_referenced_manifest(raw, &pack.manifest.sha256)?;
     manifest.validate_identity(pack)?;
     Ok(manifest)
 }
 
 pub(super) fn decode_referenced_manifest(
     raw: &[u8],
-    reference: &Reference,
+    sha256: &str,
 ) -> Result<Manifest, CatalogIssue> {
-    if digest(raw) != reference.sha256 {
+    if digest(raw) != sha256 {
         return Err(ErrorCode::ManifestHashMismatch.into());
     }
     decode_manifest(raw)

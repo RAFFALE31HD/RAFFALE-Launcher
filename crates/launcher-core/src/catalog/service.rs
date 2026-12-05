@@ -1,17 +1,17 @@
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use tokio::sync::{Mutex, OnceCell, broadcast, watch};
+use tokio::sync::{Mutex, MutexGuard, OnceCell, broadcast, watch};
 use url::Url;
 
 use super::{
     cache,
     cover::{COVER_LIMIT, normalize_cover},
     installed::installed_state,
-    manifest::{MANIFEST_LIMIT, Manifest, decode_referenced_manifest},
+    manifest::{MANIFEST_LIMIT, Manifest},
     preferences::Preferences,
     publication::{PackEntry, valid_pack_id},
     source::{CatalogSource, Publication, Refresh, digest},
@@ -22,6 +22,7 @@ use crate::{
         CatalogChanged, CatalogFreshness, CatalogOperation, CatalogProgress, CatalogStep,
         CatalogView, LocalState, PackCard, PackOption, PackOptionsView,
     },
+    modpacks::release::{VerifiedManifest, VerifiedRelease},
 };
 
 const COVER_CACHE_LIMIT: usize = 16 * 1024 * 1024;
@@ -56,7 +57,8 @@ struct State {
     root_revision: u64,
     view: CatalogView,
     covers: VecDeque<(String, Vec<u8>)>,
-    releases: VecDeque<(String, Arc<Manifest>)>,
+    releases: VecDeque<(String, Arc<VerifiedManifest>)>,
+    refresh_failure: Option<CatalogIssue>,
 }
 
 impl CatalogService {
@@ -76,6 +78,7 @@ impl CatalogService {
                 root_revision: 0,
                 covers: VecDeque::new(),
                 releases: VecDeque::new(),
+                refresh_failure: None,
                 view: CatalogView {
                     snapshot_revision: 0,
                     publication_revision: None,
@@ -132,6 +135,10 @@ impl CatalogService {
     }
 
     pub async fn refresh(&self) -> CatalogView {
+        self.refresh_state().await.view.clone()
+    }
+
+    async fn refresh_state(&self) -> MutexGuard<'_, State> {
         self.initialize().await;
         let mut done = {
             let mut state = self.0.state.lock().await;
@@ -147,7 +154,7 @@ impl CatalogService {
             done
         };
         let _ = done.changed().await;
-        self.0.state.lock().await.view.clone()
+        self.0.state.lock().await
     }
 
     async fn run_refresh(&self) {
@@ -155,10 +162,12 @@ impl CatalogService {
         let mut state = self.0.state.lock().await;
         match outcome {
             Ok(issue) => {
+                state.refresh_failure = None;
                 state.view.issue = issue.map(CatalogIssue::to_ipc);
                 state.view.freshness = CatalogFreshness::Fresh;
             }
             Err(issue) => {
+                state.refresh_failure = Some(issue);
                 state.view.issue = Some(issue.to_ipc());
                 state.view.freshness = if state.publication.is_some() {
                     CatalogFreshness::Cached
@@ -256,6 +265,13 @@ impl CatalogService {
                 return;
             }
         }
+        self.rebuild_cards().await;
+    }
+
+    /// Recompute local card state after a material instance change.
+    pub async fn invalidate_local_projection(&self) {
+        self.initialize().await;
+        self.0.state.lock().await.root_revision += 1;
         self.rebuild_cards().await;
     }
 
@@ -402,32 +418,176 @@ impl CatalogService {
         pack_version: &str,
         revision: u64,
     ) -> Result<Arc<Manifest>, CatalogIssue> {
+        let (_, release, _) = self
+            .release_snapshot(pack_id, revision, Some(pack_version))
+            .await?;
+        Ok(release.manifest.clone())
+    }
+
+    /// Pin the selected signed publication and exact manifest for the operation's lifetime.
+    pub async fn pin_release(
+        &self,
+        pack_id: &str,
+        revision: u64,
+        version: &str,
+    ) -> Result<VerifiedRelease, CatalogIssue> {
+        let (publication, release, sha256) = self
+            .release_snapshot(pack_id, revision, Some(version))
+            .await?;
+        let source = self.0.source.as_ref().map_err(|code| *code)?;
+        Ok(VerifiedRelease::new(source, publication, release, sha256))
+    }
+
+    /// Revalidate a durable release under the configured key and catalog URL without network access.
+    pub async fn load_release_evidence(
+        &self,
+        data_root: &Path,
+        evidence_id: &str,
+    ) -> Result<VerifiedRelease, CatalogIssue> {
+        let source = self.0.source.as_ref().map_err(|code| *code)?.clone();
+        let root = data_root.to_owned();
+        let id = evidence_id.to_owned();
+        tokio::task::spawn_blocking(move || VerifiedRelease::load(&source, &root, &id))
+            .await
+            .map_err(|_| ErrorCode::InstallDataUnavailable)?
+    }
+
+    /// Refresh before evaluating the pinned release against the latest accepted publication.
+    pub async fn check_eligible(&self, release: &VerifiedRelease) -> Result<(), CatalogIssue> {
+        let state = self.refresh_state().await;
+        self.known_eligibility(&state, release)?;
+        if let Some(issue) = state.refresh_failure {
+            return Err(issue);
+        }
+        Ok(())
+    }
+
+    /// Check the latest accepted publication without initiating another fetch.
+    pub async fn check_known_eligibility(
+        &self,
+        release: &VerifiedRelease,
+    ) -> Result<(), CatalogIssue> {
         self.initialize().await;
-        {
-            let state = self.0.state.lock().await;
-            if pack(&state, pack_id, revision)?.current_version != pack_version {
-                return Err(ErrorCode::CatalogPublicationChanged.into());
+        let state = self.0.state.lock().await;
+        self.known_eligibility(&state, release)
+    }
+
+    fn known_eligibility(
+        &self,
+        state: &State,
+        release: &VerifiedRelease,
+    ) -> Result<(), CatalogIssue> {
+        let source = self.0.source.as_ref().map_err(|code| *code)?;
+        if !release.matches_trust(source) {
+            return Err(ErrorCode::CatalogSignatureInvalid.into());
+        }
+        if let Some(publication) = &state.publication {
+            let revision = publication.catalog.revision;
+            if revision == release.catalog_revision()
+                && publication.body.as_bytes() != release.catalog_bytes()
+            {
+                return Err(ErrorCode::CatalogRevisionConflict.into());
+            }
+            if revision >= release.catalog_revision()
+                && !publication.catalog.packs.iter().any(|entry| {
+                    entry.id == release.pack_id()
+                        && (entry.current_version != release.version()
+                            || entry.manifest.sha256 == release.manifest_digest())
+                })
+            {
+                return Err(ErrorCode::InstallTargetUnavailable.into());
             }
         }
-        let release = self.release(pack_id, revision).await?;
-        if release.version != pack_version {
-            return Err(ErrorCode::CatalogPublicationChanged.into());
+        if state.view.publication_revision < Some(release.catalog_revision()) {
+            return Err(ErrorCode::CatalogRevisionConflict.into());
         }
-        Ok(release)
+        Ok(())
+    }
+
+    /// Resolve effective optional choices against the pinned manifest.
+    pub async fn release_choices(
+        &self,
+        release: &VerifiedRelease,
+    ) -> Result<BTreeMap<String, bool>, CatalogIssue> {
+        let path = self.0.config_dir.join("modpack-preferences.json");
+        let preferences = tokio::task::spawn_blocking(move || Preferences::load(&path))
+            .await
+            .map_err(|_| ErrorCode::CatalogPreferencesUnavailable)??;
+        let manifest = release.manifest();
+        Ok(manifest
+            .client_options()
+            .map(|file| {
+                let path = file.path.to_ascii_lowercase();
+                let enabled = preferences
+                    .get(release.pack_id(), &path)
+                    .or(file.default_enabled)
+                    .unwrap_or(false);
+                (path, enabled)
+            })
+            .collect())
+    }
+
+    /// Persist the preference after the installed release has applied the choice.
+    pub async fn commit_installed_choice(
+        &self,
+        release: &VerifiedRelease,
+        item_path: &str,
+        enabled: bool,
+    ) -> Result<(), CatalogIssue> {
+        if !release
+            .manifest()
+            .client_options()
+            .any(|file| file.path.eq_ignore_ascii_case(item_path))
+        {
+            return Err(ErrorCode::CatalogOptionInvalid.into());
+        }
+        let pack_id = release.pack_id().to_owned();
+        let item_path = item_path.to_ascii_lowercase();
+        let service = self.clone();
+        tokio::spawn(async move {
+            let mut state = service.0.state.lock().await;
+            let path = service.0.config_dir.join("modpack-preferences.json");
+            tokio::task::spawn_blocking(move || {
+                Preferences::load(&path)?.save_choice(&path, pack_id, item_path, enabled)
+            })
+            .await
+            .map_err(|_| ErrorCode::CatalogPreferencesUnavailable)??;
+            service.invalidate(&mut state);
+            Ok(())
+        })
+        .await
+        .map_err(|_| ErrorCode::CatalogPreferencesUnavailable)?
     }
 
     async fn release(&self, pack_id: &str, revision: u64) -> Result<Arc<Manifest>, CatalogIssue> {
+        let (_, release, _) = self.release_snapshot(pack_id, revision, None).await?;
+        Ok(release.manifest.clone())
+    }
+
+    async fn release_snapshot(
+        &self,
+        pack_id: &str,
+        revision: u64,
+        version: Option<&str>,
+    ) -> Result<(Arc<Publication>, Arc<VerifiedManifest>, String), CatalogIssue> {
         self.initialize().await;
         let reference = {
             let state = self.0.state.lock().await;
-            let entry = pack(&state, pack_id, revision)?;
+            let (publication, entry) = pack_with_publication(&state, pack_id, revision)?;
+            if version.is_some_and(|version| version != entry.current_version) {
+                return Err(ErrorCode::CatalogPublicationChanged.into());
+            }
             if let Some((_, release)) = state
                 .releases
                 .iter()
                 .find(|(key, _)| *key == entry.manifest.sha256)
             {
-                release.validate_identity(entry)?;
-                return Ok(release.clone());
+                release.check_binding(entry)?;
+                return Ok((
+                    publication.clone(),
+                    release.clone(),
+                    entry.manifest.sha256.clone(),
+                ));
             }
             self.progress(
                 &state,
@@ -453,20 +613,27 @@ impl CatalogService {
             );
         }
         let hash = reference.sha256.clone();
-        let release = tokio::task::spawn_blocking(move || {
-            decode_referenced_manifest(&bytes, &reference).map(Arc::new)
-        })
-        .await
-        .map_err(|_| ErrorCode::ManifestInvalid)??;
+        let release = tokio::task::spawn_blocking(move || VerifiedManifest::verify(bytes, &hash))
+            .await
+            .map_err(|_| ErrorCode::ManifestInvalid)??;
+        let release = Arc::new(release);
         let mut state = self.0.state.lock().await;
-        release.validate_identity(pack(&state, pack_id, revision)?)?;
-        if !state.releases.iter().any(|(key, _)| *key == hash) {
-            state.releases.push_back((hash, release.clone()));
+        let (publication, entry) = pack_with_publication(&state, pack_id, revision)?;
+        release.check_binding(entry)?;
+        let publication = publication.clone();
+        if !state
+            .releases
+            .iter()
+            .any(|(key, _)| *key == reference.sha256)
+        {
+            state
+                .releases
+                .push_back((reference.sha256.clone(), release.clone()));
             if state.releases.len() > 2 {
                 state.releases.pop_front();
             }
         }
-        Ok(release)
+        Ok((publication, release, reference.sha256))
     }
 
     fn invalidate(&self, state: &mut State) {
@@ -493,6 +660,14 @@ impl CatalogService {
 }
 
 fn pack<'a>(state: &'a State, id: &str, revision: u64) -> Result<&'a PackEntry, CatalogIssue> {
+    pack_with_publication(state, id, revision).map(|(_, entry)| entry)
+}
+
+fn pack_with_publication<'a>(
+    state: &'a State,
+    id: &str,
+    revision: u64,
+) -> Result<(&'a Arc<Publication>, &'a PackEntry), CatalogIssue> {
     if !valid_pack_id(id) {
         return Err(ErrorCode::CatalogPackUnknown.into());
     }
@@ -506,6 +681,7 @@ fn pack<'a>(state: &'a State, id: &str, revision: u64) -> Result<&'a PackEntry, 
         .packs
         .iter()
         .find(|pack| pack.id == id)
+        .map(|entry| (publication, entry))
         .ok_or_else(|| ErrorCode::CatalogPackUnknown.into())
 }
 

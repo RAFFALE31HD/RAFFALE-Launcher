@@ -139,6 +139,10 @@
     "install_integrity_failed": "Un fichier n’a pas pu être vérifié. Réessayez ou transmettez le code au support.",
     "install_metadata_invalid": "Les informations de cette version sont invalides. Choisissez une autre version ou contactez le support.",
     "install_processor_failed": "La préparation du chargeur a échoué. Réessayez ou transmettez le code au support.",
+    "modpack_unmanaged_conflict_path": "Le fichier « {{path}} » bloque l’opération. Déplacez-le hors du dossier de l’instance, puis réessayez.",
+    "modpack_unmanaged_conflict": "Un fichier existant bloque l’opération. Déplacez ce fichier hors du dossier de l’instance, puis réessayez.",
+    "modpack_confirmation_expired": "Les fichiers ont changé depuis la demande de confirmation. Relancez l’opération pour vérifier les changements.",
+    "modpack_retention_failed": "Le lanceur n’a pas pu mettre vos fichiers personnels à l’abri. Vérifiez l’espace et les droits d’accès avant de réessayer.",
     "catalog_update_required": "Mettez à jour le launcher"
   },
   "errorNotice": {
@@ -209,6 +213,59 @@
       "verifying": "Vérification du catalogue…",
       "saving": "Enregistrement du catalogue…",
       "finished": "Catalogue actualisé."
+    }
+  },
+  "modpacks": {
+    "localTitle": "Autres modpacks sur cet appareil",
+    "withdrawn": "Ce modpack n’est plus proposé dans le catalogue.",
+    "retryLocal": "Recharger les modpacks locaux",
+    "install": "Installer le modpack",
+    "update": "Mettre à jour le modpack",
+    "resume": "Reprendre l’installation du modpack",
+    "repair": "Réparer le modpack",
+    "cancel": "Annuler l’opération",
+    "cancelled": "Opération annulée.",
+    "status": {
+      "absent": "Modpack non installé",
+      "complete": "Modpack installé · {{version}}",
+      "incomplete": "Installation du modpack incomplète",
+      "removing": "Suppression du modpack incomplète"
+    },
+    "phase": {
+      "planning": "Préparation de l’opération…",
+      "acquiring": "Récupération des fichiers du modpack…",
+      "preparing_game": "Préparation du jeu…",
+      "applying": "Application des fichiers du modpack…",
+      "verifying": "Vérification du modpack…"
+    },
+    "operation": {
+      "awaiting_confirmation": "Votre confirmation est nécessaire.",
+      "cancelling": "Annulation en cours…",
+      "cancelled": "Opération annulée.",
+      "failed": "L’opération a échoué.",
+      "succeeded": "Opération terminée."
+    },
+    "overwrite": {
+      "title": "Remplacer des configurations modifiées ?",
+      "details": "Cette opération doit remplacer les fichiers suivants. Si vous refusez, le lanceur les laisse en place et annule l’opération.",
+      "confirm": "Remplacer les configurations",
+      "decline": "Refuser le remplacement"
+    },
+    "options": "Options installées",
+    "optionsLoading": "Chargement des options installées…",
+    "pendingEnabled": "Activation en attente",
+    "pendingDisabled": "Désactivation en attente",
+    "open": "Ouvrir le dossier du modpack",
+    "removal": {
+      "title": "Supprimer {{name}} ?",
+      "details": "Le lanceur conserve vos fichiers personnels dans un dossier à part. Vous pourrez l’ouvrir depuis cette page.",
+      "action": "Supprimer le modpack",
+      "resume": "Reprendre la suppression",
+      "keep": "Garder le modpack"
+    },
+    "retained": {
+      "title": "Fichiers personnels conservés",
+      "open": "Ouvrir les fichiers conservés de {{packId}}"
     }
   },
   "accounts": {

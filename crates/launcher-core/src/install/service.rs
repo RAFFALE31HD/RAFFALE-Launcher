@@ -13,11 +13,15 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use tokio::{sync::broadcast, task::JoinSet};
+use tokio::{
+    sync::broadcast,
+    task::{JoinHandle, JoinSet},
+};
 use tokio_util::sync::CancellationToken;
 
 use super::{
     archive::{ArchiveLimits, RelativePath, check_cancel, extract_native_archive},
+    coordination::{PackKey, PackMutationGuard},
     download::Downloader,
     endpoints::Endpoints,
     error::InstallFailure,
@@ -34,6 +38,7 @@ use super::{
 use crate::{
     catalog::{CatalogService, Loader},
     error::ErrorCode,
+    modpacks::model::InventoryStatus,
     settings::service::{DataRootLease, SettingsService},
 };
 
@@ -44,7 +49,7 @@ pub struct InstallationService(Arc<Inner>);
 struct Inner {
     downloader: Downloader,
     endpoints: Endpoints,
-    active: Mutex<BTreeMap<RelativePath, Operation>>,
+    active: Mutex<BTreeMap<PackKey, Operation>>,
     next: AtomicU32,
     events: broadcast::Sender<InstallProgress>,
     shared: Mutex<Option<Storage>>,
@@ -82,8 +87,10 @@ enum RecordSlot {
 #[derive(Debug)]
 enum Work {
     Prepare,
+    ReuseOrPrepare,
     Resume(Recipe),
     Repair(Recipe),
+    Verify(GameRecord),
 }
 
 impl InstallationService {
@@ -111,9 +118,13 @@ impl InstallationService {
             model::ArtifactRole,
             resolve::{NeoForgeReference, resolve_reference},
         };
-        let storage = self.storage(lease.path())?;
+        let guard = self.admit_pack(lease, &target.instance)?;
+        if guard.inventory()?.is_some() {
+            return Err(ErrorCode::InstallTargetChanged.into());
+        }
+        let storage = guard.storage();
         let cancel = CancellationToken::new();
-        let recipe = resolve_reference(&self.0.downloader, &storage, target, &cancel).await?;
+        let recipe = resolve_reference(&self.0.downloader, storage, target, &cancel).await?;
         let plan = recipe
             .processors
             .as_ref()
@@ -127,7 +138,7 @@ impl InstallationService {
             {
                 self.0
                     .downloader
-                    .ensure(&storage, artifact, &cancel)
+                    .ensure(storage, artifact, &cancel)
                     .await
                     .map_err(|error| InstallFailure::acquisition(&error))?;
             }
@@ -140,10 +151,14 @@ impl InstallationService {
         }
         let mut reference = NeoForgeReference::for_recipe(&recipe)?;
         reference.outputs = plan
-            .capture_references(&storage, &recipe.handoff.java, &cancel)
+            .capture_references(storage, &recipe.handoff.java, &cancel)
             .await?;
         serde_json::to_string_pretty(&reference)
             .map_err(|_| ErrorCode::InstallMetadataInvalid.into())
+    }
+
+    pub fn downloader(&self) -> &Downloader {
+        &self.0.downloader
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<InstallProgress> {
@@ -210,7 +225,10 @@ impl InstallationService {
             }
             (pending, ready) => pending.or(ready),
         };
-        let operation = self.active().get(pack).map(|op| op.snapshot.clone());
+        let operation = self
+            .active()
+            .get(&PackKey::new(&storage, pack))
+            .map(|op| op.snapshot.clone());
         let readiness = match &record {
             None if operation.as_ref().is_some_and(|op| {
                 matches!(op.state, InstallState::Running | InstallState::Cancelling)
@@ -235,12 +253,23 @@ impl InstallationService {
         })
     }
 
+    /// Acquire the common pack lock after obtaining a settings data-root lease.
+    pub fn admit_pack(
+        &self,
+        lease: DataRootLease,
+        pack: &RelativePath,
+    ) -> Result<PackMutationGuard, InstallFailure> {
+        let storage = self.storage(lease.path())?;
+        PackMutationGuard::acquire(lease, pack, storage)
+    }
+
     pub fn start(
         &self,
         lease: DataRootLease,
         target: InstallTarget,
     ) -> Result<InstallProgress, InstallFailure> {
-        self.begin(lease, target, Work::Prepare)
+        let guard = self.admit_pack(lease, &target.instance)?;
+        self.begin_standalone(guard, target, Work::Prepare)
     }
 
     pub fn resume(
@@ -248,12 +277,12 @@ impl InstallationService {
         lease: DataRootLease,
         pack: &RelativePath,
     ) -> Result<InstallProgress, InstallFailure> {
-        let storage = self.storage(lease.path())?;
+        let guard = self.admit_pack(lease, pack)?;
         let record = self
-            .read_record(&storage, pack, RecordSlot::Pending)?
+            .read_record(guard.storage(), pack, RecordSlot::Pending)?
             .ok_or(ErrorCode::InstallTargetUnavailable)?;
-        self.begin(
-            lease,
+        self.begin_standalone(
+            guard,
             record.recipe.target.clone(),
             Work::Resume(record.recipe),
         )
@@ -264,15 +293,119 @@ impl InstallationService {
         lease: DataRootLease,
         pack: &RelativePath,
     ) -> Result<InstallProgress, InstallFailure> {
-        let storage = self.storage(lease.path())?;
+        let guard = self.admit_pack(lease, pack)?;
         let record = self
-            .read_record(&storage, pack, RecordSlot::Ready)?
+            .read_record(guard.storage(), pack, RecordSlot::Ready)?
             .ok_or(ErrorCode::InstallTargetUnavailable)?;
-        self.begin(
-            lease,
+        self.begin_standalone(
+            guard,
             record.recipe.target.clone(),
             Work::Repair(record.recipe),
         )
+    }
+
+    /// Prepare and await the game under the caller's existing pack and root admission.
+    ///
+    /// A transaction must publish an incomplete inventory before preparation may write.
+    /// A complete inventory allows read-only verification against its pinned generation.
+    /// Progress is published through [`Self::subscribe`]. For cancellation, cancel the token
+    /// and await cleanup. If dropping the future, release the guard as well. The job retains
+    /// both locks until cleanup finishes.
+    pub async fn prepare_admitted_game(
+        &self,
+        guard: &mut PackMutationGuard,
+        target: InstallTarget,
+        cancellation: &CancellationToken,
+    ) -> Result<String, InstallFailure> {
+        if &target.instance != guard.pack() {
+            return Err(ErrorCode::InstallTargetChanged.into());
+        }
+        let inventory = guard.inventory()?.ok_or(ErrorCode::InstallTargetChanged)?;
+        let work = match inventory.status {
+            InventoryStatus::Incomplete => Work::ReuseOrPrepare,
+            InventoryStatus::Complete => self.pinned_work(
+                guard,
+                inventory.prepared_game_generation.as_deref(),
+                |record| same_game_target(&record.recipe.target, &target),
+            )?,
+        };
+        let token = cancellation.child_token();
+        let _cancel_on_drop = token.clone().drop_guard();
+        let (_, task) = self.spawn(guard.retain_for_job(), target, work, token)?;
+        task.await.map_err(|_| ErrorCode::Internal)?
+    }
+
+    /// Read the ready game record's generation under admission.
+    pub fn ready_game_generation(
+        &self,
+        guard: &PackMutationGuard,
+    ) -> Result<Option<String>, InstallFailure> {
+        self.read_record(guard.storage(), guard.pack(), RecordSlot::Ready)?
+            .filter(|record| record.ready)
+            .map(|record| record.generation())
+            .transpose()
+    }
+
+    /// Verify that a previously recorded game generation remains ready under admission.
+    pub async fn verify_admitted_game(
+        &self,
+        guard: &PackMutationGuard,
+        expected_generation: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<(), InstallFailure> {
+        let record = self.pinned_record(guard, Some(expected_generation))?;
+        verify_record(guard.storage(), &record, cancellation).await
+    }
+
+    fn begin_standalone(
+        &self,
+        guard: PackMutationGuard,
+        target: InstallTarget,
+        work: Work,
+    ) -> Result<InstallProgress, InstallFailure> {
+        let work = match guard.inventory()? {
+            None => work,
+            Some(inventory) if inventory.status == InventoryStatus::Complete => self.pinned_work(
+                &guard,
+                inventory.prepared_game_generation.as_deref(),
+                |record| {
+                    record.recipe.target == target
+                        && !matches!(&work, Work::Resume(recipe) | Work::Repair(recipe) if recipe != &record.recipe)
+                },
+            )?,
+            Some(_) => return Err(ErrorCode::InstallTargetChanged.into()),
+        };
+        let (first, _) = self.spawn(guard, target, work, CancellationToken::new())?;
+        Ok(first)
+    }
+
+    fn pinned_work(
+        &self,
+        guard: &PackMutationGuard,
+        generation: Option<&str>,
+        matches_target: impl FnOnce(&GameRecord) -> bool,
+    ) -> Result<Work, InstallFailure> {
+        let record = self.pinned_record(guard, generation)?;
+        if !matches_target(&record) {
+            return Err(ErrorCode::InstallTargetChanged.into());
+        }
+        Ok(Work::Verify(record))
+    }
+
+    fn pinned_record(
+        &self,
+        guard: &PackMutationGuard,
+        generation: Option<&str>,
+    ) -> Result<GameRecord, InstallFailure> {
+        let generation = generation.ok_or(ErrorCode::InstallTargetChanged)?;
+        let record = self
+            .read_record(guard.storage(), guard.pack(), RecordSlot::Ready)?
+            .filter(|record| record.ready)
+            .ok_or(ErrorCode::InstallTargetChanged)?;
+        if record.generation()? != generation {
+            return Err(ErrorCode::InstallTargetChanged.into());
+        }
+        Ok(record)
     }
 
     pub fn cancel(&self, id: u32) -> Result<InstallProgress, InstallFailure> {
@@ -300,44 +433,21 @@ impl InstallationService {
             .read_record(&storage, pack, RecordSlot::Ready)?
             .filter(|record| record.ready)
             .ok_or(ErrorCode::InstallTargetUnavailable)?;
-        let token = CancellationToken::new();
-        for artifact in &record.recipe.artifacts {
-            let path = storage
-                .path(&artifact.destination)
-                .map_err(|error| InstallFailure::storage(&error))?;
-            if !Downloader::verify(&path, artifact, &token)
-                .await
-                .map_err(|error| InstallFailure::storage(&error))?
-            {
-                return Err(ErrorCode::InstallIntegrityFailed.into());
-            }
-        }
-        for entry in &record.derived_files {
-            let path = storage
-                .path(&entry.path)
-                .map_err(|error| InstallFailure::storage(&error))?;
-            if hash_file(&path, &token).map_err(|error| InstallFailure::storage(&error))?
-                != entry.sha256
-            {
-                return Err(ErrorCode::InstallIntegrityFailed.into());
-            }
-        }
+        verify_record(&storage, &record, &CancellationToken::new()).await?;
         Ok(record.recipe.handoff)
     }
 
-    fn begin(
+    fn spawn(
         &self,
-        lease: DataRootLease,
+        guard: PackMutationGuard,
         target: InstallTarget,
         work: Work,
-    ) -> Result<InstallProgress, InstallFailure> {
+        token: CancellationToken,
+    ) -> Result<(InstallProgress, JoinHandle<Result<String, InstallFailure>>), InstallFailure> {
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| ErrorCode::Internal)?;
-        let storage = self.storage(lease.path())?;
-        validate_instance(&target.instance).map_err(|error| InstallFailure::storage(&error))?;
-        let pack = target.instance.clone();
-        let token = CancellationToken::new();
+        let key = guard.key().clone();
         let mut active = self.active();
-        if active.get(&pack).is_some_and(|previous| {
+        if active.get(&key).is_some_and(|previous| {
             matches!(
                 previous.snapshot.state,
                 InstallState::Running | InstallState::Cancelling
@@ -349,9 +459,12 @@ impl InstallationService {
             token: token.clone(),
             snapshot: InstallProgress {
                 operation_id: self.0.next.fetch_add(1, Ordering::Relaxed),
-                pack_id: pack.to_string(),
+                pack_id: guard.pack().to_string(),
                 snapshot_revision: 0,
-                phase: if matches!(work, Work::Repair(_)) {
+                phase: if matches!(
+                    work,
+                    Work::Repair(_) | Work::ReuseOrPrepare | Work::Verify(_)
+                ) {
                     InstallPhase::Checking
                 } else {
                     InstallPhase::Resolving
@@ -369,16 +482,18 @@ impl InstallationService {
         };
         self.publish(&mut operation);
         let first = operation.snapshot.clone();
-        active.insert(pack.clone(), operation);
+        active.insert(key.clone(), operation);
         drop(active);
         let service = self.clone();
-        runtime.spawn(async move {
-            let result = service.run(&storage, target, work, &token).await;
-            drop(lease);
-            service.update(&pack, |operation| {
+        let task = runtime.spawn(async move {
+            let result = service.run(&guard, target, work, &token).await;
+            let mut active = service.active();
+            // A new admission may start once the terminal snapshot is observable.
+            drop(guard);
+            if let Some(operation) = active.get_mut(&key) {
                 operation.snapshot.bytes_per_second = 0;
                 match result {
-                    Ok(()) => operation.snapshot.state = InstallState::Succeeded,
+                    Ok(_) => operation.snapshot.state = InstallState::Succeeded,
                     Err(_) if token.is_cancelled() => {
                         operation.snapshot.state = InstallState::Cancelled;
                     }
@@ -387,26 +502,60 @@ impl InstallationService {
                         operation.snapshot.issue = Some(issue.to_ipc());
                     }
                 }
-            });
+                service.publish(operation);
+            }
+            result
         });
-        Ok(first)
+        Ok((first, task))
     }
 
     async fn run(
         &self,
-        storage: &Storage,
+        guard: &PackMutationGuard,
         target: InstallTarget,
         work: Work,
         token: &CancellationToken,
-    ) -> Result<(), InstallFailure> {
-        let pack = target.instance.clone();
-        let previous = self.read_record(storage, &pack, RecordSlot::Ready)?;
+    ) -> Result<String, InstallFailure> {
+        let storage = guard.storage();
+        let key = guard.key();
+        check_cancel(token).map_err(|error| InstallFailure::storage(&error))?;
+        if let Work::Verify(record) = work {
+            verify_record(storage, &record, token).await?;
+            return record.generation();
+        }
+
+        let pack = guard.pack();
+        let previous = self.read_record(storage, pack, RecordSlot::Ready)?;
         let repairing = matches!(work, Work::Repair(_));
         let recipe = match work {
-            Work::Prepare => resolve(&self.0.downloader, storage, target, token).await?,
+            Work::ReuseOrPrepare => {
+                if let Some(record) = previous
+                    .as_ref()
+                    .filter(|record| same_game_target(&record.recipe.target, &target))
+                {
+                    if record.ready {
+                        match verify_record(storage, record, token).await {
+                            Ok(()) => return record.generation(),
+                            Err(issue) if issue.code == ErrorCode::InstallIntegrityFailed => {}
+                            Err(issue) => return Err(issue),
+                        }
+                    }
+                    record.recipe.clone()
+                } else if let Some(record) = self
+                    .read_record(storage, pack, RecordSlot::Pending)?
+                    .filter(|record| same_game_target(&record.recipe.target, &target))
+                {
+                    record.recipe
+                } else {
+                    self.resolve_target(storage, key, target, token).await?
+                }
+            }
+            Work::Prepare => self.resolve_target(storage, key, target, token).await?,
             Work::Resume(recipe) | Work::Repair(recipe) => recipe,
+            Work::Verify(_) => unreachable!("verification returns before mutation"),
         };
-        self.validate_recipe(&recipe, &pack)?;
+        self.validate_recipe(&recipe, pack)?;
+        check_cancel(token).map_err(|error| InstallFailure::storage(&error))?;
         let owned = previous
             .as_ref()
             .map_or_else(Vec::new, |record| record.derived_files.clone());
@@ -421,7 +570,7 @@ impl InstallationService {
             RecordSlot::Pending
         };
         Self::write_record(storage, &next, slot)?;
-        self.update(&pack, |operation| {
+        self.update(key, |operation| {
             operation.snapshot.phase = if repairing {
                 InstallPhase::Checking
             } else {
@@ -434,14 +583,14 @@ impl InstallationService {
                 .iter()
                 .try_fold(0u64, |sum, entry| sum.checked_add(entry.size?));
         });
-        self.acquire(storage, &pack, &next.recipe, token).await?;
-        self.update(&pack, |op| {
+        self.acquire(storage, key, &next.recipe, token).await?;
+        self.update(key, |op| {
             op.snapshot.phase = InstallPhase::Extracting;
             op.snapshot.bytes_per_second = 0;
         });
 
         if let Some(processors) = &next.recipe.processors {
-            self.update(&pack, |op| op.snapshot.phase = InstallPhase::Processing);
+            self.update(key, |op| op.snapshot.phase = InstallPhase::Processing);
             for path in &next.recipe.executables {
                 let executable = storage
                     .path(path)
@@ -454,20 +603,30 @@ impl InstallationService {
         }
 
         let recipe = next.recipe.clone();
-        let stage_storage = storage.clone();
+        let stage_guard = guard.retain_for_job();
         let stage_token = token.clone();
         next.derived_files = tokio::task::spawn_blocking(move || {
-            finalize(&stage_storage, &recipe, &owned, &stage_token)
+            finalize(stage_guard.storage(), &recipe, &owned, &stage_token)
         })
         .await
         .map_err(|_| ErrorCode::Internal)?
         .map_err(|error| InstallFailure::storage(&error))?;
+        self.update(key, |op| op.snapshot.phase = InstallPhase::Finalizing);
+        Self::activate_record(storage, next, repairing, token)
+    }
+
+    fn activate_record(
+        storage: &Storage,
+        mut record: GameRecord,
+        repairing: bool,
+        token: &CancellationToken,
+    ) -> Result<String, InstallFailure> {
+        record.ready = true;
+        let generation = record.generation()?;
         check_cancel(token).map_err(|error| InstallFailure::storage(&error))?;
-        self.update(&pack, |op| op.snapshot.phase = InstallPhase::Finalizing);
-        next.ready = true;
-        Self::write_record(storage, &next, RecordSlot::Ready)?;
+        Self::write_record(storage, &record, RecordSlot::Ready)?;
         if !repairing {
-            let path = record_path(&pack, RecordSlot::Pending)
+            let path = record_path(&record.recipe.target.instance, RecordSlot::Pending)
                 .map_err(|error| InstallFailure::storage(&error))?;
             let path = storage
                 .path(&path)
@@ -478,13 +637,26 @@ impl InstallationService {
                 Err(error) => return Err(InstallFailure::storage(&error)),
             }
         }
-        Ok(())
+        Ok(generation)
+    }
+
+    async fn resolve_target(
+        &self,
+        storage: &Storage,
+        key: &PackKey,
+        target: InstallTarget,
+        token: &CancellationToken,
+    ) -> Result<Recipe, InstallFailure> {
+        self.update(key, |operation| {
+            operation.snapshot.phase = InstallPhase::Resolving;
+        });
+        resolve(&self.0.downloader, storage, target, token).await
     }
 
     async fn acquire(
         &self,
         storage: &Storage,
-        pack: &RelativePath,
+        key: &PackKey,
         recipe: &Recipe,
         token: &CancellationToken,
     ) -> Result<(), InstallFailure> {
@@ -500,11 +672,11 @@ impl InstallationService {
                 let storage = storage.clone();
                 let token = token.clone();
                 let service = self.clone();
-                let pack = pack.clone();
+                let key = key.clone();
                 running.spawn(async move {
                     let result = downloader
                         .ensure_observed(&storage, &artifact, &token, |delta| {
-                            service.transfer_progress(&pack, delta);
+                            service.transfer_progress(&key, delta);
                         })
                         .await;
                     (result, artifact.size.unwrap_or(0))
@@ -521,7 +693,7 @@ impl InstallationService {
                     return Err(InstallFailure::acquisition(&error));
                 }
             }
-            self.update(pack, |op| {
+            self.update(key, |op| {
                 op.snapshot.completed_files = op.snapshot.completed_files.saturating_add(1);
                 op.snapshot.completed_bytes = op.snapshot.completed_bytes.saturating_add(bytes);
             });
@@ -529,8 +701,8 @@ impl InstallationService {
         Ok(())
     }
 
-    fn transfer_progress(&self, pack: &RelativePath, delta: u64) {
-        if let Some(operation) = self.active().get_mut(pack) {
+    fn transfer_progress(&self, key: &PackKey, delta: u64) {
+        if let Some(operation) = self.active().get_mut(key) {
             operation.transferred = operation.transferred.saturating_add(delta);
             let millis = operation.last_sample.elapsed().as_millis();
             if millis >= 100 {
@@ -557,7 +729,7 @@ impl InstallationService {
         Ok(storage)
     }
 
-    fn active(&self) -> MutexGuard<'_, BTreeMap<RelativePath, Operation>> {
+    fn active(&self) -> MutexGuard<'_, BTreeMap<PackKey, Operation>> {
         self.0.active.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -567,8 +739,8 @@ impl InstallationService {
         let _ = self.0.events.send(operation.snapshot.clone());
     }
 
-    fn update(&self, pack: &RelativePath, edit: impl FnOnce(&mut Operation)) {
-        if let Some(operation) = self.active().get_mut(pack) {
+    fn update(&self, key: &PackKey, edit: impl FnOnce(&mut Operation)) {
+        if let Some(operation) = self.active().get_mut(key) {
             edit(operation);
             self.publish(operation);
         }
@@ -668,6 +840,54 @@ impl InstallationService {
         }
         Ok(())
     }
+}
+
+impl GameRecord {
+    fn generation(&self) -> Result<String, InstallFailure> {
+        let serialized = serde_json::to_vec(self).map_err(|_| ErrorCode::InstallMetadataInvalid)?;
+        Ok(hex(&Sha256::digest(serialized)))
+    }
+}
+
+async fn verify_record(
+    storage: &Storage,
+    record: &GameRecord,
+    token: &CancellationToken,
+) -> Result<(), InstallFailure> {
+    check_cancel(token).map_err(|error| InstallFailure::storage(&error))?;
+    for artifact in &record.recipe.artifacts {
+        let path = storage
+            .path(&artifact.destination)
+            .map_err(|error| InstallFailure::storage(&error))?;
+        if !Downloader::verify(&path, artifact, token)
+            .await
+            .map_err(|error| InstallFailure::storage(&error))?
+        {
+            return Err(ErrorCode::InstallIntegrityFailed.into());
+        }
+    }
+    for entry in &record.derived_files {
+        let path = storage
+            .path(&entry.path)
+            .map_err(|error| InstallFailure::storage(&error))?;
+        match hash_file(&path, token) {
+            Ok(actual) if actual == entry.sha256 => {}
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(InstallFailure::storage(&error));
+            }
+            _ => return Err(ErrorCode::InstallIntegrityFailed.into()),
+        }
+    }
+    check_cancel(token).map_err(|error| InstallFailure::storage(&error))
+}
+
+fn same_game_target(current: &InstallTarget, requested: &InstallTarget) -> bool {
+    // A new modpack release can use the same Minecraft, loader and runtime.
+    current.instance == requested.instance
+        && current.minecraft == requested.minecraft
+        && current.loader == requested.loader
+        && current.java_major == requested.java_major
+        && current.platform == requested.platform
 }
 
 fn record_files_present(storage: &Storage, record: &GameRecord) -> bool {

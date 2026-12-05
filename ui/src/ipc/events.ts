@@ -1,5 +1,6 @@
 import { type UnlistenFn, listen } from "@tauri-apps/api/event";
 
+import type { ModpackProgress } from "./generated/ModpackProgress";
 import type { InstallProgress } from "./generated/InstallProgress";
 import type { CatalogChanged } from "./generated/CatalogChanged";
 import type { CatalogProgress } from "./generated/CatalogProgress";
@@ -35,3 +36,9 @@ export const onGameInstallProgress = (handler: (progress: InstallProgress) => vo
 
 export const onGameInstallChanged = (handler: (progress: InstallProgress) => void): Promise<UnlistenFn> =>
   listen<InstallProgress>("game-install-changed", (event) => handler(event.payload));
+
+export const onModpackOperationProgress = (handler: (progress: ModpackProgress) => void): Promise<UnlistenFn> =>
+  listen<ModpackProgress>("modpack-operation-progress", ({ payload }) => handler(payload));
+
+export const onModpackInstanceChanged = (handler: (change: ModpackProgress) => void): Promise<UnlistenFn> =>
+  listen<ModpackProgress>("modpack-instance-changed", ({ payload }) => handler(payload));

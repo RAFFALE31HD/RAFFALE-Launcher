@@ -1,0 +1,7 @@
+{
+  "config/preserved.properties": "preserved-v1.txt",
+  "config/forced.properties": "forced-v1.txt",
+  "config/optional.properties": "optional-config.txt",
+  "config/server.properties": "server-config.txt",
+  "config/dropped.properties": "dropped.txt"
+}

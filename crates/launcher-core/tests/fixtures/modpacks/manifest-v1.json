@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "packId": "fixture-pack",
+  "version": "1",
+  "minecraftVersion": "1.21.1",
+  "loader": {
+    "id": "fabric",
+    "version": "0.20.1"
+  },
+  "files": [
+    {
+      "path": "mods/stable.jar",
+      "size": 24,
+      "hashes": {
+        "sha512": "e89b9a419f63e290d563eba2ee5920be0075a305e774278b8eac418bd32f29051649035fa666622d9d427e6e7b6dd9b242f0ef7280b2ba21dd39be8813721db9"
+      },
+      "side": "both",
+      "optional": false,
+      "downloads": [
+        "https://cdn.modrinth.com/modpack-fixtures/stable.txt"
+      ]
+    },
+    {
+      "path": "mods/changed.jar",
+      "size": 35,
+      "hashes": {
+        "sha1": "73f8eaf19dfc7984844bf7db2dfd51426df6061e",
+        "sha256": "ca069e58f53c53e7ba2cf46a3208723b6ffa7388564e2dfba2a5883a48578ab2"
+      },
+      "side": "both",
+      "optional": false,
+      "downloads": [
+        "https://cdn.modrinth.com/modpack-fixtures/changed-v1.txt"
+      ]
+    },
+    {
+      "path": "mods/retired.jar",
+      "size": 22,
+      "hashes": {
+        "sha512": "4e68565fb2afb389e314ef0824cca1496d0b7d23302ca0ce8ab143097b0e2b1fdbac1f9469f958d2091937a501d88cebd7f7d39beb2864de687e84d451a627b2"
+      },
+      "side": "both",
+      "optional": false,
+      "downloads": [
+        "https://cdn.modrinth.com/modpack-fixtures/retired.txt"
+      ]
+    },
+    {
+      "path": "mods/optional.jar",
+      "size": 30,
+      "hashes": {
+        "sha512": "fd7134118de1f7e8ff42b10c0f4a2f7b85585fde6ce1f2d64f9f76b278b95dcc5d8956d79d3cbc2756a21b43f5686b034ff49b4dad714406c85f2f86084e077c"
+      },
+      "side": "client",
+      "optional": true,
+      "defaultEnabled": true,
+      "downloads": [
+        "https://cdn.modrinth.com/modpack-fixtures/optional-mod.txt"
+      ]
+    },
+    {
+      "path": "shaderpacks/optional.zip",
+      "size": 32,
+      "hashes": {
+        "sha512": "e11c37e5cdfec31bf97afe9ccc8c53910a503a9f00d9b2a8b107ceff23ff4e0a872361f48783720d510e23661e2935638efa73c5dd4408577b4c3abcc4a70681"
+      },
+      "side": "client",
+      "optional": true,
+      "defaultEnabled": false,
+      "downloads": [
+        "https://cdn.modrinth.com/modpack-fixtures/optional-shader.txt"
+      ]
+    },
+    {
+      "path": "mods/server.jar",
+      "size": 26,
+      "hashes": {
+        "sha512": "0b932cc99dce682a0bf6752d96b7ea8c8855b749b61bc2cf33e43a0ca1ec5d04b7d3cd3f6ef05b0967acc904eba7a9154b1533c50c53524dc1d350f5d3a36a1f"
+      },
+      "side": "server",
+      "optional": false,
+      "downloads": [
+        "https://cdn.modrinth.com/modpack-fixtures/server-mod.txt"
+      ]
+    }
+  ],
+  "overrides": {
+    "files": [
+      {
+        "path": "config/direct.properties",
+        "size": 13,
+        "hashes": {
+          "sha512": "7a8ba978811e37275f4187a2ea5f22edfa442d80d9d4ce264bc93ab1c7ed235a2ccb4f60c4892ec0577073226548ae302f1f13cf32910cf36af21d7371706893"
+        },
+        "side": "client",
+        "optional": false,
+        "downloads": [
+          "https://cdn.modrinth.com/modpack-fixtures/direct-override.txt"
+        ]
+      }
+    ],
+    "archives": [
+      {
+        "downloads": [
+          "https://cdn.modrinth.com/modpack-fixtures/overrides-v1.zip"
+        ],
+        "size": 729,
+        "hashes": {
+          "sha512": "6c13d1e6dc98f2e7f7543a12806e65767f7dcf942b52138ce0303d80dd0f77ce15fa330886dcf3e6f6a9a7af4295fd0ffb7583654700d7db2ffb9bde4be7fab5"
+        },
+        "entries": [
+          {
+            "path": "config/preserved.properties",
+            "size": 15,
+            "hashes": {
+              "sha512": "3e709b66ddd0f7db257c427d031b342a9d0e86035ecff5f32567290683dc2d0f11813c9e75d703dcc7ada89e873f1f2e0477dc21f835876f99dccf8b6b0fbc09"
+            },
+            "side": "client",
+            "optional": false
+          },
+          {
+            "path": "config/forced.properties",
+            "size": 13,
+            "hashes": {
+              "sha1": "3fbf1201c6a937e48814b7373166c9e81d1af534",
+              "sha256": "d4da14d8981cd71264431cc065dba7b079ae670ed92f8f411ffe4d4b7ff18673"
+            },
+            "side": "client",
+            "optional": false
+          },
+          {
+            "path": "config/optional.properties",
+            "size": 15,
+            "hashes": {
+              "sha512": "7256c74fbcf5276773ff9545ef24a1e01df41c8edd2aebc28c8d800a995f31ac4b6fbe3467c3f95ca002d35ee2732082b7d8df081a5807c2c9d54fae74dabb38"
+            },
+            "side": "client",
+            "optional": true,
+            "defaultEnabled": true
+          },
+          {
+            "path": "config/server.properties",
+            "size": 18,
+            "hashes": {
+              "sha512": "8334bae54fe28abbfe2a3aab00254a8e135f0764633675df715b99abbadd9abddede9805b77d4c68cefa0ee49e6e0559984d00bcd949a964494009a8c3650f5e"
+            },
+            "side": "server",
+            "optional": false
+          },
+          {
+            "path": "config/dropped.properties",
+            "size": 14,
+            "hashes": {
+              "sha512": "afc005d95f0eb62b8297550a1d5d0080b63fbf6e3b6c432eeb72a9ac3e75a363709554ff859dd4baaae705843b346b3f2bf5088875e93bba586e502789408fe4"
+            },
+            "side": "client",
+            "optional": false
+          }
+        ]
+      }
+    ]
+  }
+}

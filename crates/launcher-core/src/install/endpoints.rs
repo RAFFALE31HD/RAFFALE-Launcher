@@ -4,6 +4,8 @@ use std::io;
 
 use url::Url;
 
+use crate::catalog::endpoints::valid_payload_url;
+
 use super::model::ArtifactRole;
 
 pub const VERSION_INDEX: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -77,17 +79,25 @@ impl Endpoints {
         }
     }
 
-    pub(super) fn request_url(&self, role: ArtifactRole, logical: &Url) -> io::Result<Url> {
-        if !self.allows(role, logical) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "disallowed artifact origin",
-            ));
+    pub(super) fn payload_origin(raw: &str) -> io::Result<Url> {
+        if !valid_payload_url(raw) {
+            return Err(disallowed());
+        }
+        Url::parse(raw).map_err(|_| disallowed())
+    }
+
+    pub(super) fn request_url(&self, role: Option<ArtifactRole>, logical: &Url) -> io::Result<Url> {
+        if !role.map_or_else(
+            || valid_payload_url(logical.as_str()),
+            |role| self.allows(role, logical),
+        ) {
+            return Err(disallowed());
         }
         let Some(mut mapped) = self.fixture.clone() else {
             return Ok(logical.clone());
         };
         mapped.set_path(logical.path());
+        mapped.set_query(logical.query());
         Ok(mapped)
     }
 }
@@ -98,4 +108,8 @@ fn clean(url: &Url) -> bool {
         && url.query().is_none()
         && url.fragment().is_none()
         && url.as_str().len() <= 2048
+}
+
+fn disallowed() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "disallowed artifact origin")
 }

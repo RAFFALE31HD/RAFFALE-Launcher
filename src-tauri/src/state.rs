@@ -8,6 +8,7 @@ use launcher_core::accounts::AccountService;
 use launcher_core::catalog::CatalogService;
 use launcher_core::error::{ErrorCode, IpcError};
 use launcher_core::install::service::InstallationService;
+use launcher_core::modpacks::service::ModpackService;
 
 use launcher_core::data_dir::mover::RecoveryOutcome;
 use launcher_core::logging::LogHandle;
@@ -20,6 +21,7 @@ pub struct AppState {
     pub settings: SettingsService,
     pub catalog: CatalogService,
     pub installation: Result<InstallationService, IpcError>,
+    pub modpacks: Result<ModpackService, IpcError>,
     pub log: LogHandle,
     pub started_at: Instant,
     pub social_links: SocialLinks,
@@ -39,11 +41,15 @@ impl AppState {
         started_at: Instant,
         recovered: Option<RecoveryOutcome>,
     ) -> Self {
+        let modpacks = installation
+            .clone()
+            .map(|game| ModpackService::new(game, catalog.clone()));
         Self {
             accounts,
             settings,
             catalog,
             installation,
+            modpacks,
             log,
             started_at,
             social_links: SocialLinks::embedded(),

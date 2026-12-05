@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "packs": [
+    {
+      "id": "fixture-pack",
+      "name": "Fixture Pack",
+      "description": "Synthetic integration-test pack.",
+      "currentVersion": "1",
+      "minecraftVersion": "1.21.1",
+      "loader": "fabric",
+      "manifest": {
+        "url": "https://catalog.launcher.raffale.fr/packs/fixture-pack/1.json",
+        "sha256": "c1548945ebb01a0ac8b59a0a087c1340a64ddd080bca1dd55a058265862247e8"
+      }
+    }
+  ]
+}

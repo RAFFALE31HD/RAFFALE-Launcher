@@ -2,7 +2,7 @@
 
 mod cache;
 mod cover;
-mod endpoints;
+pub(crate) mod endpoints;
 mod installed;
 mod manifest;
 mod portable_path;
