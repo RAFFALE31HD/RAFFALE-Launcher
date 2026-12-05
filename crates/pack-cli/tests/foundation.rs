@@ -57,11 +57,15 @@ fn workspace_creates_and_reads_public_and_control_files() {
     );
     assert!(workspace.read("public/catalog.minisig", 8).is_err());
     workspace.write("public/catalog.json", b"old").unwrap();
+    #[cfg(unix)]
     let mut original = fs::File::open(root.join("public/catalog.json")).unwrap();
     workspace.write("public/catalog.json", b"new!").unwrap();
-    let mut old_bytes = Vec::new();
-    original.read_to_end(&mut old_bytes).unwrap();
-    assert_eq!(old_bytes, b"old");
+    #[cfg(unix)]
+    {
+        let mut old_bytes = Vec::new();
+        original.read_to_end(&mut old_bytes).unwrap();
+        assert_eq!(old_bytes, b"old");
+    }
     assert_eq!(fs::read_dir(root.join("public")).unwrap().count(), 1);
     workspace.write("control/receipts/build.json", b"").unwrap();
     let reopened = Workspace::open(&root).unwrap();
@@ -249,11 +253,15 @@ fn staging_parent_checks_the_selected_path_without_scanning_children() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn staging_parent_accepts_canonical_macos_temp_hierarchy() {
-    let alias = Path::new("/var/tmp");
-    let trusted = alias.canonicalize().unwrap();
-    if fs::symlink_metadata("/var").unwrap().is_symlink() {
-        assert!(staging_parent(alias).is_err());
+fn staging_parent_normalizes_macos_system_aliases() {
+    for (alias, trusted_root) in [("/var", "/private/var"), ("/tmp", "/private/tmp")] {
+        let alias = Path::new(alias);
+        let trusted_root = Path::new(trusted_root);
+        if alias.canonicalize().unwrap() == trusted_root {
+            assert_eq!(staging_parent(alias).unwrap(), trusted_root);
+            assert_eq!(staging_parent(trusted_root).unwrap(), trusted_root);
+        } else if fs::symlink_metadata(alias).unwrap().is_symlink() {
+            assert!(staging_parent(alias).is_err());
+        }
     }
-    assert_eq!(staging_parent(&trusted).unwrap(), trusted);
 }
