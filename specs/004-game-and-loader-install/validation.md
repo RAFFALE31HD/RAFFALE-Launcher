@@ -50,6 +50,10 @@ The maintainer reinstalled the launcher and confirmed that continuing and resumi
 
 Resume and repair dispatch on Tauri's async runtime. A Tauri IPC regression test exercises both commands with disposable stored records and checks terminal success. CI builds record the revision at startup. Packaged repair with a deliberately corrupted file still needs a recorded result. The positive Ubuntu confinement case also needs a compatible Bubblewrap installation. Keep T040 open for these checks and record the build revision and which Linux package is used for each result.
 
+### Maintainer public-pack follow-up, December 5, 2026
+
+The maintainer reported that the feature 005 CI packages on Windows and Ubuntu 22.04 Desktop (both Debian and AppImage) displayed the published Fabric test pack as installed and the game as prepared. Modpack removal was also reported successful. The report does not identify the CI revision or independently establish processor isolation, interrupted-download recovery, or repair of corrupted files. Those checks remain open.
+
 ### Qualification status
 
 | Check | Observed status |

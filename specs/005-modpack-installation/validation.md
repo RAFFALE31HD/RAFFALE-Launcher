@@ -39,3 +39,9 @@ Pack validation covers signed withdrawal before any live write during an active 
 | macOS | Pending native package and renderer checks. |
 
 The native runs require a signed test publication accessible to the desktop build and an isolated profile. No packaged application was used against a hosted fixture during this run.
+
+## Maintainer hosted-pack follow-up
+
+On December 5, 2026, the maintainer reported that the feature 005 CI packages on Windows and Ubuntu 22.04 Desktop (Debian and AppImage) installed and removed the hosted `test-fabric-263` release `1.0.0`, with the game shown as prepared. In a subsequent repair test, the maintainer deleted one managed mod and reported that repair downloaded only that mod. The platform and package used for that repair, exact CI revision, and complete desktop acceptance remain to be recorded.
+
+The maintainer also reported that a test file in `mods/custom` remained unchanged after modpack repair on Windows and Ubuntu. Preservation across a modpack update remains to be verified separately.
