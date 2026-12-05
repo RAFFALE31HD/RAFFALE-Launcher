@@ -3,6 +3,10 @@ import { type InvokeArgs, invoke } from "@tauri-apps/api/core";
 import { toLauncherError } from "./errors";
 import type { CompatibilityMode } from "./generated/CompatibilityMode";
 import type { InstallProgress } from "./generated/InstallProgress";
+import type { ModpackInstanceOptions } from "./generated/ModpackInstanceOptions";
+import type { ModpackInstances } from "./generated/ModpackInstances";
+import type { ModpackProgress } from "./generated/ModpackProgress";
+import type { ModpackRetainedFolder } from "./generated/ModpackRetainedFolder";
 import type { InstallView } from "./generated/InstallView";
 import type { CatalogView } from "./generated/CatalogView";
 import type { PackOptionsView } from "./generated/PackOptionsView";
@@ -71,3 +75,37 @@ export const gameInstallRepair = (packId: string): Promise<InstallProgress> =>
   call("game_install_repair", { packId });
 export const gameInstallCancel = (operationId: number): Promise<InstallProgress> =>
   call("game_install_cancel", { operationId });
+
+export const modpackInstancesGet = (): Promise<ModpackInstances> =>
+  call("modpack_instances_get");
+export const modpackInstall = (
+  packId: string, packVersion: string, publicationRevision: number, compatibilityMode?: CompatibilityMode,
+): Promise<ModpackProgress> =>
+  call("modpack_install", { packId, packVersion, publicationRevision, ...(compatibilityMode === undefined ? {} : { compatibilityMode }) });
+export const modpackUpdate = (
+  packId: string, packVersion: string, publicationRevision: number, compatibilityMode?: CompatibilityMode,
+): Promise<ModpackProgress> =>
+  call("modpack_update", { packId, packVersion, publicationRevision, ...(compatibilityMode === undefined ? {} : { compatibilityMode }) });
+export const modpackConfirmOverwrite = (
+  operationId: number, confirmationId: number, accept: boolean,
+): Promise<ModpackProgress> =>
+  call("modpack_confirm_overwrite", { operationId, confirmationId, accept });
+export const modpackResume = (packId: string): Promise<ModpackProgress> =>
+  call("modpack_resume", { packId });
+export const modpackRepair = (packId: string): Promise<ModpackProgress> =>
+  call("modpack_repair", { packId });
+export const modpackCancel = (operationId: number): Promise<ModpackProgress> =>
+  call("modpack_cancel", { operationId });
+export const modpackInstanceOptions = (packId: string): Promise<ModpackInstanceOptions> =>
+  call("modpack_instance_options", { packId });
+export const modpackSetOptional = (
+  packId: string, generation: number, optionId: string, enabled: boolean,
+): Promise<ModpackProgress> =>
+  call("modpack_set_optional", { packId, generation, optionId, enabled });
+export const modpackOpenFolder = (packId?: string | null, retainedId?: string | null): Promise<null> =>
+  call("modpack_open_folder", {
+    ...(typeof packId === "string" ? { packId } : {}),
+    ...(typeof retainedId === "string" ? { retainedId } : {}),
+  });
+export const modpackDelete = (packId: string, expectedGeneration: number): Promise<ModpackRetainedFolder> =>
+  call("modpack_delete", { packId, expectedGeneration });

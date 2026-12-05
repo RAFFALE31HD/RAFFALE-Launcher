@@ -2,15 +2,16 @@ use std::{sync::Arc, time::Duration};
 
 use minisign_verify::{PublicKey, Signature};
 use reqwest::{Client, StatusCode, header};
-use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use url::Url;
 
 use super::{
     endpoints::{CATALOG_URL, clean_https, valid_catalog_url},
-    publication::{Catalog, decode_catalog},
+    manifest::{MANIFEST_LIMIT, Manifest, decode_manifest},
+    publication::{Catalog, PackEntry, decode_catalog},
 };
 use crate::error::{CatalogIssue, ErrorCode};
+pub(super) use crate::modpacks::release::{Publication, digest};
 
 const CATALOG_LIMIT: usize = 1024 * 1024;
 const SIGNATURE_LIMIT: usize = 4 * 1024;
@@ -34,20 +35,42 @@ impl std::fmt::Debug for CatalogSource {
 }
 
 #[derive(Debug)]
-pub(super) struct Publication {
-    pub catalog: Catalog,
-    pub body: String,
-    pub signature: String,
-    pub etag: Option<String>,
-}
-
-#[derive(Debug)]
 pub(super) enum Refresh {
     Unchanged,
     Published(Publication),
 }
 
 impl CatalogSource {
+    // JSON string escapes can expand each byte to six bytes. The remaining space
+    // covers the bounded release identifiers and JSON field names.
+    pub(crate) const RELEASE_EVIDENCE_LIMIT: usize =
+        6 * (CATALOG_LIMIT + SIGNATURE_LIMIT + MANIFEST_LIMIT) + 1024;
+
+    pub(crate) fn trust_fingerprint(&self) -> &str {
+        &self.key_fingerprint
+    }
+
+    pub(crate) fn verify_manifest(bytes: &[u8], sha256: &str) -> Result<Manifest, CatalogIssue> {
+        if bytes.len() > MANIFEST_LIMIT {
+            return Err(ErrorCode::ManifestInvalid.into());
+        }
+        if digest(bytes) != sha256 {
+            return Err(ErrorCode::ManifestHashMismatch.into());
+        }
+        decode_manifest(bytes)
+    }
+
+    pub(crate) fn check_manifest_binding(
+        manifest: &Manifest,
+        entry: &PackEntry,
+    ) -> Result<(), CatalogIssue> {
+        if manifest.matches(entry) {
+            Ok(())
+        } else {
+            Err(ErrorCode::ManifestIdentityMismatch.into())
+        }
+    }
+
     pub fn production() -> Result<Self, ErrorCode> {
         let public_key = option_env!("RAFFALE_CATALOG_PUBLIC_KEY")
             .map(str::trim)
@@ -173,6 +196,12 @@ impl CatalogSource {
                 Err(ErrorCode::CatalogRevisionConflict.into())
             };
         }
+        if matches!(
+            response.status(),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+        ) {
+            return Err(ErrorCode::InstallTargetUnavailable.into());
+        }
         if response.status() != StatusCode::OK {
             return Err(unavailable.into());
         }
@@ -293,16 +322,6 @@ async fn read_bounded(
         bytes.extend_from_slice(&chunk);
     }
     Ok(bytes)
-}
-
-pub(super) fn digest(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    Sha256::digest(bytes)
-        .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
-            write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
-            hex
-        })
 }
 
 #[cfg(test)]

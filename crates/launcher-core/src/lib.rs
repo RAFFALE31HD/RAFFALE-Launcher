@@ -9,6 +9,7 @@ pub mod install;
 pub mod ipc_types;
 pub mod logging;
 pub mod memory;
+pub mod modpacks;
 pub mod navigation;
 pub mod paths;
 pub mod settings;

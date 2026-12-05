@@ -77,6 +77,9 @@ const ERROR_CODES = [
   "install_integrity_failed",
   "install_metadata_invalid",
   "install_processor_failed",
+  "modpack_unmanaged_conflict",
+  "modpack_confirmation_expired",
+  "modpack_retention_failed",
 ] as const satisfies readonly ErrorCode[];
 
 // Compile-time guard: a code added in the core but missing above fails `tsc`.
@@ -235,6 +238,14 @@ export function errorMessage(t: TFunction, error: IpcError, params: Record<strin
       return t("errors.install_metadata_invalid");
     case "install_processor_failed":
       return t("errors.install_processor_failed");
+    case "modpack_unmanaged_conflict":
+      return params.relativePath
+        ? t("errors.modpack_unmanaged_conflict_path", { path: params.relativePath })
+        : t("errors.modpack_unmanaged_conflict");
+    case "modpack_confirmation_expired":
+      return t("errors.modpack_confirmation_expired");
+    case "modpack_retention_failed":
+      return t("errors.modpack_retention_failed");
     default: {
       const unreachable: never = error.code;
       return unreachable;

@@ -25,7 +25,7 @@ pub(super) fn bound_url(source: &Url, raw: &str, suffix: &str) -> bool {
             .is_ok_and(|expected| expected.as_str() == raw)
 }
 
-pub(super) fn valid_payload_url(raw: &str) -> bool {
+pub(crate) fn valid_payload_url(raw: &str) -> bool {
     raw.len() <= 2048
         && Url::parse(raw).is_ok_and(|url| {
             clean_https(&url)

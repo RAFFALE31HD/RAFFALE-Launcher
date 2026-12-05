@@ -33,6 +33,17 @@
     "allow-game-install-resume",
     "allow-game-install-repair",
     "allow-game-install-cancel",
+    "allow-modpack-instances-get",
+    "allow-modpack-install",
+    "allow-modpack-update",
+    "allow-modpack-confirm-overwrite",
+    "allow-modpack-resume",
+    "allow-modpack-repair",
+    "allow-modpack-cancel",
+    "allow-modpack-instance-options",
+    "allow-modpack-set-optional",
+    "allow-modpack-open-folder",
+    "allow-modpack-delete",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

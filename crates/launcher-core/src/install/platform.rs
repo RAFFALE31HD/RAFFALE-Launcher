@@ -118,7 +118,7 @@ impl Platform {
     }
 
     /// A translated launcher process demonstrates that the system can run x64 code.
-    pub(super) fn x64_emulation_available(&self) -> bool {
+    pub(crate) fn x64_emulation_available(&self) -> bool {
         self.host == Architecture::Arm64
             && matches!(self.os, OperatingSystem::Windows | OperatingSystem::MacOs)
             && cfg!(target_arch = "x86_64")

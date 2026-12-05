@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ErrorNotice } from "../components/ErrorNotice";
-import { catalogCover, catalogGet, catalogPackOptions, catalogRefresh, catalogSetOptional, gameInstallCancel, gameInstallGet, gameInstallRepair, gameInstallResume, gameInstallStart } from "../ipc/commands";
+import { catalogCover, catalogGet, catalogPackOptions, catalogRefresh, catalogSetOptional } from "../ipc/commands";
 import { toLauncherError } from "../ipc/errors";
-import { onCatalogChanged, onCatalogProgress, onGameInstallChanged, onGameInstallProgress } from "../ipc/events";
+import { onCatalogChanged, onCatalogProgress } from "../ipc/events";
 import type { CatalogProgress } from "../ipc/generated/CatalogProgress";
 import type { CatalogView } from "../ipc/generated/CatalogView";
-import type { InstallProgress } from "../ipc/generated/InstallProgress";
-import type { InstallView } from "../ipc/generated/InstallView";
 import type { IpcError } from "../ipc/generated/IpcError";
+import type { ModpackRetainedFolder } from "../ipc/generated/ModpackRetainedFolder";
 import type { PackCard } from "../ipc/generated/PackCard";
 import type { PackOptionsView } from "../ipc/generated/PackOptionsView";
+import { InstanceControls, RetainedFolders, isActive, useModpackInstances } from "./Modpacks.instances";
 import styles from "./Modpacks.module.css";
 import page from "./Page.module.css";
 
@@ -100,142 +99,6 @@ function PackOptions({ id, revision }: { id: string; revision: number }) {
 }
 
 
-function isActive(progress: InstallProgress | null): boolean {
-  return progress?.state === "running" || progress?.state === "cancelling";
-}
-
-function InstallControls({ packId, packVersion, revision }: { packId: string; packVersion: string; revision: number }) {
-  const { t, i18n } = useTranslation();
-  const [snapshot, setSnapshot] = useState<InstallView | null>(null);
-  const [progress, setProgress] = useState<InstallProgress | null>(null);
-  const [requesting, setRequesting] = useState(false);
-  const [error, setError] = useState<IpcError | null>(null);
-  const [confirmX64, setConfirmX64] = useState(false);
-  const accept = useCallback((next: InstallProgress) => {
-    if (next.packId !== packId) return;
-    setProgress((current) => {
-      if (current === null || current.operationId < next.operationId) return next;
-      if (current.operationId === next.operationId && current.snapshotRevision <= next.snapshotRevision) return next;
-      return current;
-    });
-  }, [packId]);
-
-  useEffect(() => {
-    let mounted = true;
-    const stop: (() => void)[] = [];
-    const read = async () => {
-      const next = await gameInstallGet(packId);
-      if (mounted && next) {
-        setSnapshot(next);
-        if (next.operation !== null) accept(next.operation);
-      }
-    };
-    const report = (raw: unknown) => {
-      if (mounted) setError(toLauncherError(raw).ipc);
-    };
-    const keep = (unlisten: () => void) => {
-      if (mounted) stop.push(unlisten);
-      else unlisten();
-    };
-    void Promise.all([
-      onGameInstallProgress((next) => { if (mounted) accept(next); }).then(keep),
-      onGameInstallChanged((next) => {
-        if (!mounted || next.packId !== packId) return;
-        accept(next);
-        void read().catch(report);
-      }).then(keep),
-    ]).then(read).catch(report);
-    return () => {
-      mounted = false;
-      stop.forEach((unlisten) => unlisten());
-    };
-  }, [accept, packId]);
-
-  const act = async (request: () => Promise<InstallProgress>) => {
-    setRequesting(true);
-    setError(null);
-    try {
-      accept(await request());
-    } catch (raw) {
-      setError(toLauncherError(raw).ipc);
-    } finally {
-      setRequesting(false);
-    }
-  };
-
-  const active = isActive(progress);
-  const matchesRelease = snapshot?.packVersion === packVersion;
-  const ready = matchesRelease && snapshot?.readiness === "ready";
-  const needsRepair = matchesRelease && snapshot?.readiness === "needs_repair";
-  const incomplete = matchesRelease && snapshot?.readiness === "incomplete";
-  const issue = error ?? progress?.issue ?? null;
-  const canRetryX64 = !active && issue?.code === "install_java_unavailable"
-    && issue.params.compatibilityMode === "x64_emulation";
-  const speed = progress === null ? null : new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 })
-    .format(progress.bytesPerSecond / 1_000_000);
-
-  return (
-    <div className={styles.installation}>
-      {ready ? <span>{t("installation.ready")}</span> : null}
-      {needsRepair ? <span>{t("installation.needsRepair")}</span> : null}
-      {active && progress !== null ? (
-        <>
-          <p role="status">{progress.state === "cancelling" ? t("installation.cancelling") : t(`installation.phase.${progress.phase}`)}</p>
-          <p>
-            {progress.totalFiles === null ? t("installation.fileCount", { completed: progress.completedFiles })
-              : t("installation.fileProgress", { completed: progress.completedFiles, total: progress.totalFiles })}
-            {progress.phase === "downloading" ? <span className={styles.installSpeed}>{t("installation.speed", { rate: speed })}</span> : null}
-          </p>
-          <progress aria-label={t("installation.fileCount", { completed: progress.completedFiles })}
-            value={progress.totalBytes === null || progress.totalBytes === 0 ? undefined : progress.completedBytes}
-            max={progress.totalBytes ?? undefined} />
-          <button className={styles.button} type="button" disabled={requesting || progress.state === "cancelling"}
-            onClick={() => void act(() => gameInstallCancel(progress.operationId))}>
-            {t("installation.cancel")}
-          </button>
-        </>
-      ) : null}
-      {progress?.state === "cancelled" ? <p role="status">{t("installation.cancelled")}</p> : null}
-      {issue !== null ? <ErrorNotice error={issue} /> : null}
-      {canRetryX64 ? (
-        confirmX64 ? (
-          <ConfirmDialog
-            title={t("installation.compatibility.title")}
-            confirmLabel={t("installation.compatibility.confirm")}
-            cancelLabel={t("installation.compatibility.cancel")}
-            onCancel={() => setConfirmX64(false)}
-            onConfirm={() => {
-              setConfirmX64(false);
-              void act(() => gameInstallStart(packId, packVersion, revision, "x64_emulation"));
-            }}
-          >
-            {t("installation.compatibility.details")}
-          </ConfirmDialog>
-        ) : (
-          <button className={styles.button} type="button" disabled={requesting}
-            onClick={() => setConfirmX64(true)}>{t("installation.compatibility.offer")}</button>
-        )
-      ) : null}
-      {active || ready || needsRepair || incomplete || canRetryX64 ? null : (
-        <button className={styles.button} type="button" disabled={requesting}
-          onClick={() => void act(() => gameInstallStart(packId, packVersion, revision))}>
-          {t("installation.prepare")}
-        </button>
-      )}
-      {!active && incomplete ? (
-        <button className={styles.button} type="button" disabled={requesting}
-          onClick={() => void act(() => gameInstallResume(packId))}>{t("installation.resume")}</button>
-      ) : null}
-      {!active && (ready || needsRepair) ? (
-        <button className={styles.button} type="button" disabled={requesting}
-          onClick={() => void act(() => gameInstallRepair(packId))}>
-          {needsRepair ? t("installation.repair") : t("installation.verify")}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 export function Modpacks() {
   const { t } = useTranslation();
   const [view, setView] = useState<CatalogView | null>(null);
@@ -244,6 +107,12 @@ export function Modpacks() {
   const [progress, setProgress] = useState<CatalogProgress | null>(null);
   const [selection, setSelection] = useState<{ id: string; revision: number } | null>(null);
   const floor = useRef(0);
+  const { view: local, issue: localIssue, operations, refresh: refreshInstances, accept: acceptOperation } = useModpackInstances();
+  const [retained, setRetained] = useState<ModpackRetainedFolder[]>([]);
+  const rememberRetained = useCallback((folder: ModpackRetainedFolder) => {
+    setRetained((previous) => [...previous.filter(({ retainedId }) => retainedId !== folder.retainedId), folder]);
+    void refreshInstances();
+  }, [refreshInstances]);
 
   const accept = useCallback((next: CatalogView) => {
     if (next.snapshotRevision < floor.current) return;
@@ -266,6 +135,7 @@ export function Modpacks() {
         if (mounted && snapshotRevision >= floor.current) {
           floor.current = snapshotRevision;
           void catalogGet().then(apply).catch(report);
+          void refreshInstances();
         }
       }).then(keep),
       onCatalogProgress((event) => {
@@ -278,7 +148,10 @@ export function Modpacks() {
       apply(await catalogGet());
       if (mounted) {
         setWorking(true);
-        try { apply(await catalogRefresh()); }
+        try {
+          apply(await catalogRefresh());
+          if (mounted) void refreshInstances();
+        }
         finally { if (mounted) setWorking(false); }
       }
     }).catch(report);
@@ -286,12 +159,15 @@ export function Modpacks() {
       mounted = false;
       stops.forEach((stop) => stop());
     };
-  }, [accept]);
+  }, [accept, refreshInstances]);
 
   const refresh = async () => {
     setWorking(true);
     setFailure(null);
-    try { accept(await catalogRefresh()); }
+    try {
+      accept(await catalogRefresh());
+      void refreshInstances();
+    }
     catch (raw) { setFailure(toLauncherError(raw).ipc); }
     finally { setWorking(false); }
   };
@@ -299,6 +175,14 @@ export function Modpacks() {
   const publication = view?.publicationRevision ?? null;
   const issue = failure ?? view?.issue ?? null;
   const busy = working || view?.refreshing === true;
+  const byPack = new Map(local?.instances.map((instance) => [instance.packId, instance]));
+  const advertised = new Set(view?.cards.map(({ id }) => id));
+  const withdrawn = local?.instances.filter(({ packId, status }) => (
+    !advertised.has(packId) && (status !== "absent" || isActive(operations.get(packId)))
+  )) ?? [];
+  const retainedFolders = Array.from(new Map(
+    [...retained, ...local?.retainedFolders ?? []].map((folder) => [folder.retainedId, folder]),
+  ).values());
   return (
     <section className={page.page}>
       <header className={styles.heading}>
@@ -309,6 +193,14 @@ export function Modpacks() {
       </header>
       {view?.freshness === "cached" ? <p role="status">{t("catalog.cached")}</p> : null}
       {issue === null ? null : <ErrorNotice error={issue} />}
+      {localIssue === null ? null : (
+        <div className={styles.installation}>
+          <ErrorNotice error={localIssue} />
+          <button className={styles.button} type="button" onClick={() => void refreshInstances()}>
+            {t("modpacks.retryLocal")}
+          </button>
+        </div>
+      )}
       {busy || (view === null && issue === null) ? (
         <p role="status">{progress && progress.step !== "finished" ? t(`catalog.progress.${progress.step}`) : t("catalog.loading")}</p>
       ) : null}
@@ -316,9 +208,12 @@ export function Modpacks() {
       {view !== null && publication !== null ? (
         <div className={styles.cards}>
           {view.cards.map((card) => {
-            const open = selection?.id === card.id && selection.revision === publication;
+            const instance = byPack.get(card.id);
+            const operation = operations.get(card.id);
+            const hasInstallOptions = !isActive(operation) && (!instance || instance.status === "absent");
+            const open = hasInstallOptions && selection?.id === card.id && selection.revision === publication;
             return (
-              <article key={card.id} className={styles.card}>
+              <article key={card.id} className={styles.card} aria-label={card.name}>
                 <Cover key={publication} card={card} revision={publication} />
                 <div className={styles.cardBody}>
                   <h2>{card.name}</h2>
@@ -327,14 +222,16 @@ export function Modpacks() {
                     <span>{t("catalog.gameVersion", { version: card.minecraftVersion })}</span>
                     <span>{LOADER_NAMES[card.loader] ?? card.loader}</span>
                   </div>
-                  <div className={styles.actions}>
-                    <span>{t(`catalog.localState.${card.localState}`)}</span>
+                  {local === null ? <p>{t(`catalog.localState.${card.localState}`)}</p> : null}
+                  <InstanceControls packId={card.id} name={card.name} instance={instance} progress={operation}
+                    target={{ version: card.currentVersion, revision: publication }} localReady={local !== null}
+                    onProgress={acceptOperation} onRetained={rememberRetained} />
+                  {hasInstallOptions ? (
                     <button className={styles.button} type="button" aria-expanded={open}
                       onClick={() => setSelection(open ? null : { id: card.id, revision: publication })}>
                       {t("catalog.options")}
                     </button>
-                  </div>
-                  <InstallControls key={card.currentVersion} packId={card.id} packVersion={card.currentVersion} revision={publication} />
+                  ) : null}
                   {open ? <PackOptions key={publication} id={card.id} revision={publication} /> : null}
                 </div>
               </article>
@@ -342,6 +239,25 @@ export function Modpacks() {
           })}
         </div>
       ) : null}
+      {withdrawn.length > 0 ? (
+        <section className={styles.localSection}>
+          <h2>{t("modpacks.localTitle")}</h2>
+          <div className={styles.cards}>
+            {withdrawn.map((instance) => (
+              <article key={instance.packId} className={styles.card} aria-label={instance.packId}>
+                <div className={styles.cardBody}>
+                  <h3>{instance.packId}</h3>
+                  {publication !== null ? <p>{t("modpacks.withdrawn")}</p> : null}
+                  <InstanceControls packId={instance.packId} name={instance.packId} instance={instance}
+                    progress={operations.get(instance.packId)} target={null} localReady
+                    onProgress={acceptOperation} onRetained={rememberRetained} />
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      <RetainedFolders folders={retainedFolders} />
     </section>
   );
 }

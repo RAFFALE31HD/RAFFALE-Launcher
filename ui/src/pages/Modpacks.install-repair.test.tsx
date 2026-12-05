@@ -5,15 +5,12 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { Modpacks } from "./Modpacks";
+import { instance, operation } from "./Modpacks.test-support";
 
 it("repairs the pinned installation and offers cancellation while checking files", async () => {
   const repair = vi.fn();
   const cancel = vi.fn();
-  const checking = {
-    packId: "fabric", operationId: 1, snapshotRevision: 1, phase: "checking",
-    state: "running", completedFiles: 0, totalFiles: null, completedBytes: 0,
-    totalBytes: null, bytesPerSecond: 0, issue: null,
-  };
+  const checking = operation({ operationId: 1, phase: "verifying" });
   mockIPC((command, args) => {
     if (command === "catalog_get" || command === "catalog_refresh") {
       return {
@@ -22,29 +19,33 @@ it("repairs the pinned installation and offers cancellation while checking files
           minecraftVersion: "1.21.1", currentVersion: "2", localState: "not_installed", hasCover: false }],
       };
     }
+    if (command === "modpack_instances_get") return {
+      instances: [instance({ status: "complete", canRepair: true, installedVersion: "2", generation: 1 })],
+      retainedFolders: [],
+    };
     if (command === "game_install_get") {
       return { packId: "fabric", packVersion: "2", readiness: "needs_repair", operation: null };
     }
-    if (command === "game_install_repair") {
+    if (command === "modpack_repair") {
       repair(args);
       return { ...checking, operationId: repair.mock.calls.length };
     }
-    if (command === "game_install_cancel") {
+    if (command === "modpack_cancel") {
       cancel(args);
       return { ...checking, state: "cancelling", snapshotRevision: 2 };
     }
     return null;
   }, { shouldMockEvents: true });
   render(<Modpacks />);
-  await userEvent.click(await screen.findByRole("button", { name: "Réparer les fichiers du jeu" }));
-  expect(await screen.findByText("Vérification de l’installation…")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Annuler l’installation" })).toBeTruthy();
+  await userEvent.click(await screen.findByRole("button", { name: "Réparer le modpack" }));
+  expect(await screen.findByText("Vérification du modpack…")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Annuler l’opération" })).toBeTruthy();
   expect(repair).toHaveBeenCalledExactlyOnceWith({ packId: "fabric" });
-  await userEvent.click(screen.getByRole("button", { name: "Annuler l’installation" }));
+  await userEvent.click(screen.getByRole("button", { name: "Annuler l’opération" }));
   expect(cancel).toHaveBeenCalledExactlyOnceWith({ operationId: 1 });
   await act(async () => {
-    await emit("game-install-changed", { ...checking, state: "cancelled", snapshotRevision: 3 });
+    await emit("modpack-instance-changed", { ...checking, state: "cancelled", snapshotRevision: 3 });
   });
-  await userEvent.click(await screen.findByRole("button", { name: "Réparer les fichiers du jeu" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Réparer le modpack" }));
   expect(repair).toHaveBeenCalledTimes(2);
 });

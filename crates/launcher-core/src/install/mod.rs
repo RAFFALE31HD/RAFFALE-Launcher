@@ -1,6 +1,7 @@
 //! Verified game installation and shared artifact storage.
 
 pub mod archive;
+pub mod coordination;
 pub mod download;
 pub mod endpoints;
 pub mod error;

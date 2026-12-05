@@ -182,7 +182,8 @@ impl SettingsService {
             .map_err(|_| CoreError::DataDirMoveInProgress)?;
         let path = self
             .available_data_dir()
-            .ok_or(CoreError::DataDirStateInvalid)?;
+            .ok_or(CoreError::DataDirStateInvalid)?
+            .canonicalize()?;
         Ok(DataRootLease {
             path,
             _guard: guard,

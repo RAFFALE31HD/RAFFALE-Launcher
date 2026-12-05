@@ -4,6 +4,7 @@ use std::{fs, io, path::PathBuf, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use url::Url;
 
 use super::{
     archive::RelativePath,
@@ -68,6 +69,26 @@ pub(super) struct Journal {
 #[serde(deny_unknown_fields)]
 struct Validator {
     etag: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_hash: Option<String>,
+}
+
+pub(super) struct Resume {
+    pub offset: u64,
+    pub etag: String,
+    source_hash: Option<String>,
+}
+
+impl Resume {
+    pub fn matches(&self, source: &Url) -> bool {
+        self.source_hash
+            .as_ref()
+            .is_none_or(|expected| expected == &source_hash(source))
+    }
+}
+
+fn source_hash(source: &Url) -> String {
+    hex(&Sha256::digest(source.as_str()))
 }
 
 impl Journal {
@@ -90,7 +111,37 @@ impl Journal {
         })
     }
 
-    pub(super) fn resume(&self, limit: u64) -> io::Result<Option<(u64, String)>> {
+    pub(super) fn payload(
+        storage: &Storage,
+        source: &Url,
+        size: u64,
+        hashes: &[super::model::Digest],
+    ) -> io::Result<Self> {
+        let id = Self::payload_id(source, size, hashes)?;
+        let part = RelativePath::new(&format!("cache/transfers/{id}.part"))?;
+        let record = RelativePath::new(&format!("cache/transfers/{id}.json"))?;
+        Ok(Self {
+            part: storage.prepare(&part)?,
+            record: storage.prepare(&record)?,
+        })
+    }
+
+    pub(crate) fn payload_id(
+        source: &Url,
+        size: u64,
+        hashes: &[super::model::Digest],
+    ) -> io::Result<String> {
+        let mut hashes: Vec<_> = hashes.iter().cloned().map(String::from).collect();
+        hashes.sort_unstable();
+        hashes.dedup();
+        Ok(hex(&Sha256::digest(serde_json::to_vec(&(
+            source.as_str(),
+            size,
+            hashes,
+        ))?)))
+    }
+
+    pub(super) fn resume(&self, limit: u64, bind_source: bool) -> io::Result<Option<Resume>> {
         use io::Read as _;
 
         const VALIDATOR_LIMIT: u64 = 1024;
@@ -117,14 +168,26 @@ impl Journal {
         let Ok(validator) = serde_json::from_slice::<Validator>(&contents) else {
             return Ok(None);
         };
-        Ok(strong_etag(&validator.etag).map(|_| (meta.len(), validator.etag.clone())))
+        if strong_etag(&validator.etag).is_none()
+            || (bind_source && validator.source_hash.is_none())
+        {
+            return Ok(None);
+        }
+        Ok(Some(Resume {
+            offset: meta.len(),
+            etag: validator.etag,
+            source_hash: validator.source_hash,
+        }))
     }
 
-    pub(super) fn bind(&self, etag: Option<&str>) -> io::Result<()> {
+    pub(super) fn bind(&self, etag: Option<&str>, source: Option<&Url>) -> io::Result<()> {
         if let Some(tag) = etag.and_then(strong_etag) {
             crate::fsutil::write_atomic(
                 &self.record,
-                &serde_json::to_vec(&Validator { etag: tag.into() })?,
+                &serde_json::to_vec(&Validator {
+                    etag: tag.into(),
+                    source_hash: source.map(source_hash),
+                })?,
             )
         } else {
             remove(&self.record)
@@ -132,8 +195,12 @@ impl Journal {
     }
 
     pub(super) fn clear(&self) -> io::Result<()> {
-        remove(&self.record)?;
+        self.clear_validator()?;
         remove(&self.part)
+    }
+
+    pub(super) fn clear_validator(&self) -> io::Result<()> {
+        remove(&self.record)
     }
 }
 

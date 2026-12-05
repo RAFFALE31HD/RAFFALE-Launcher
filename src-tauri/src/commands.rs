@@ -537,3 +537,199 @@ pub fn game_install_cancel(
 ) -> CommandResult<InstallProgress> {
     Ok(installer(&state)?.cancel(operation_id)?)
 }
+
+use launcher_core::{
+    modpacks::{
+        error::ModpackError,
+        progress::{
+            ModpackInstanceOptions, ModpackInstances, ModpackOperationState, ModpackPhase,
+            ModpackProgress, ModpackRetainedFolder,
+        },
+        service::ModpackService,
+    },
+    settings::service::DataRootLease,
+};
+
+impl From<ModpackError> for CommandError {
+    fn from(error: ModpackError) -> Self {
+        tracing::warn!(code = %error.code, "modpack command failed");
+        Self(error.to_ipc())
+    }
+}
+
+fn modpacks(state: &AppState) -> CommandResult<&ModpackService> {
+    state
+        .modpacks
+        .as_ref()
+        .map_err(|error| CommandError(error.clone()))
+}
+
+fn modpack_lease(state: &AppState) -> CommandResult<DataRootLease> {
+    Ok(state
+        .settings
+        .lease_data_root()
+        .map_err(|error| settings_error(&error))?)
+}
+
+pub fn start_modpack_events<R: Runtime>(app: AppHandle<R>, modpacks: &ModpackService) {
+    let mut events = modpacks.subscribe();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(progress) => emit_modpack_progress(&app, progress),
+                Err(_) if events.is_closed() => break,
+                Err(_) => {}
+            }
+        }
+    });
+}
+
+pub(crate) fn emit_modpack_progress<R: Runtime>(app: &AppHandle<R>, progress: ModpackProgress) {
+    let _ = app.emit_to(window::MAIN, "modpack-operation-progress", &progress);
+    let instance_changed = !progress.state.active()
+        || progress.state == ModpackOperationState::AwaitingConfirmation
+        || (progress.state == ModpackOperationState::Running
+            && progress.phase == ModpackPhase::PreparingGame);
+    if instance_changed {
+        let _ = app.emit_to(window::MAIN, "modpack-instance-changed", progress);
+    }
+}
+
+#[tauri::command]
+pub async fn modpack_instances_get(state: State<'_, AppState>) -> CommandResult<ModpackInstances> {
+    let root = modpack_lease(&state)?;
+    Ok(modpacks(&state)?.instances(root.path()).await?)
+}
+
+#[tauri::command]
+pub async fn modpack_install(
+    state: State<'_, AppState>,
+    pack_id: String,
+    pack_version: String,
+    publication_revision: u64,
+    compatibility_mode: Option<CompatibilityMode>,
+) -> CommandResult<ModpackProgress> {
+    Ok(modpacks(&state)?
+        .install(
+            modpack_lease(&state)?,
+            &pack_id,
+            &pack_version,
+            publication_revision,
+            compatibility_mode.unwrap_or_default(),
+        )
+        .await?)
+}
+
+#[tauri::command]
+pub async fn modpack_update(
+    state: State<'_, AppState>,
+    pack_id: String,
+    pack_version: String,
+    publication_revision: u64,
+    compatibility_mode: Option<CompatibilityMode>,
+) -> CommandResult<ModpackProgress> {
+    Ok(modpacks(&state)?
+        .update(
+            modpack_lease(&state)?,
+            &pack_id,
+            &pack_version,
+            publication_revision,
+            compatibility_mode.unwrap_or_default(),
+        )
+        .await?)
+}
+
+#[tauri::command]
+pub fn modpack_confirm_overwrite(
+    state: State<'_, AppState>,
+    operation_id: u32,
+    confirmation_id: u32,
+    accept: bool,
+) -> CommandResult<ModpackProgress> {
+    Ok(modpacks(&state)?.confirm(operation_id, confirmation_id, accept)?)
+}
+
+#[tauri::command]
+pub async fn modpack_resume(
+    state: State<'_, AppState>,
+    pack_id: String,
+) -> CommandResult<ModpackProgress> {
+    Ok(modpacks(&state)?
+        .resume(modpack_lease(&state)?, &pack_id)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn modpack_repair(
+    state: State<'_, AppState>,
+    pack_id: String,
+) -> CommandResult<ModpackProgress> {
+    Ok(modpacks(&state)?
+        .repair(modpack_lease(&state)?, &pack_id)
+        .await?)
+}
+
+#[tauri::command]
+pub fn modpack_cancel(
+    state: State<'_, AppState>,
+    operation_id: u32,
+) -> CommandResult<ModpackProgress> {
+    Ok(modpacks(&state)?.cancel(operation_id)?)
+}
+
+#[tauri::command]
+pub async fn modpack_instance_options(
+    state: State<'_, AppState>,
+    pack_id: String,
+) -> CommandResult<ModpackInstanceOptions> {
+    let root = modpack_lease(&state)?;
+    Ok(modpacks(&state)?.options(root.path(), &pack_id).await?)
+}
+
+#[tauri::command]
+pub async fn modpack_set_optional(
+    state: State<'_, AppState>,
+    pack_id: String,
+    generation: u64,
+    option_id: String,
+    enabled: bool,
+) -> CommandResult<ModpackProgress> {
+    Ok(modpacks(&state)?
+        .set_optional(
+            modpack_lease(&state)?,
+            &pack_id,
+            generation,
+            &option_id,
+            enabled,
+        )
+        .await?)
+}
+
+#[tauri::command]
+pub fn modpack_open_folder<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    pack_id: Option<String>,
+    retained_id: Option<String>,
+) -> CommandResult<()> {
+    let root = modpack_lease(&state)?;
+    let folder =
+        modpacks(&state)?.open_folder(root.path(), pack_id.as_deref(), retained_id.as_deref())?;
+    let unavailable = || ModpackError::from(ErrorCode::InstallDataUnavailable);
+    let folder = folder.to_str().ok_or_else(unavailable)?;
+    app.opener()
+        .open_path(folder, None::<&str>)
+        .map_err(|_| unavailable())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn modpack_delete(
+    state: State<'_, AppState>,
+    pack_id: String,
+    expected_generation: u64,
+) -> CommandResult<ModpackRetainedFolder> {
+    Ok(modpacks(&state)?
+        .remove(modpack_lease(&state)?, &pack_id, expected_generation)
+        .await?)
+}
