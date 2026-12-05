@@ -1,0 +1,88 @@
+schema_version = 1
+pack_id = "modrinth-fixture"
+release_version = "v1"
+minecraft_version = "1.21.1"
+loader = "fabric"
+loader_version = "0.16.10"
+name = "Modrinth fixture"
+description = "Controlled provider resolution fixtures."
+
+[[files]]
+destination = "mods/fixture-01.jar"
+modrinth = "Mod00001"
+
+[[files]]
+destination = "mods/fixture-02.jar"
+modrinth = "Mod00002"
+
+[[files]]
+destination = "mods/fixture-03.jar"
+modrinth = "Mod00003"
+
+[[files]]
+destination = "mods/fixture-04.jar"
+modrinth = "Mod00004"
+
+[[files]]
+destination = "mods/fixture-05.jar"
+modrinth = "Mod00005"
+
+[[files]]
+destination = "mods/fixture-06.jar"
+modrinth = "Mod00006"
+
+[[files]]
+destination = "mods/fixture-07.jar"
+modrinth = "Mod00007"
+
+[[files]]
+destination = "mods/fixture-08.jar"
+modrinth = "Mod00008"
+
+[[files]]
+destination = "mods/fixture-09.jar"
+modrinth = "Mod00009"
+
+[[files]]
+destination = "mods/fixture-10.jar"
+modrinth = "Mod00010"
+
+[[files]]
+destination = "mods/fixture-11.jar"
+modrinth = "Mod00011"
+
+[[files]]
+destination = "mods/fixture-12.jar"
+modrinth = "Mod00012"
+
+[[files]]
+destination = "mods/fixture-13.jar"
+modrinth = "Mod00013"
+
+[[files]]
+destination = "mods/fixture-14.jar"
+modrinth = "Mod00014"
+
+[[files]]
+destination = "mods/fixture-15.jar"
+modrinth = "Mod00015"
+
+[[files]]
+destination = "mods/fixture-16.jar"
+modrinth = "Mod00016"
+
+[[files]]
+destination = "mods/fixture-17.jar"
+modrinth = "Mod00017"
+
+[[files]]
+destination = "mods/fixture-18.jar"
+modrinth = "Mod00018"
+
+[[files]]
+destination = "mods/fixture-19.jar"
+modrinth = "Mod00019"
+
+[[files]]
+destination = "mods/fixture-20.jar"
+modrinth = "Mod00020"

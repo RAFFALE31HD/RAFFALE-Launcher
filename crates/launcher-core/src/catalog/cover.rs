@@ -4,7 +4,11 @@ use png::{Decoder, Encoder, Limits, Transformations};
 
 pub(super) const COVER_LIMIT: usize = 2 * 1024 * 1024;
 
-pub(super) fn normalize(bytes: &[u8]) -> Option<Vec<u8>> {
+/// Decode a bounded static PNG and re-encode its pixels as a sanitized cover.
+pub fn normalize_cover(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() > COVER_LIMIT {
+        return None;
+    }
     let mut decoder = Decoder::new_with_limits(
         Cursor::new(bytes),
         Limits {

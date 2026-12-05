@@ -9,7 +9,7 @@ use url::Url;
 
 use super::{
     cache,
-    cover::{COVER_LIMIT, normalize},
+    cover::{COVER_LIMIT, normalize_cover},
     installed::installed_state,
     manifest::{MANIFEST_LIMIT, Manifest},
     preferences::Preferences,
@@ -321,7 +321,7 @@ impl CatalogService {
             .await
         {
             Ok(raw) if digest(&raw) == image.sha256 => {
-                tokio::task::spawn_blocking(move || normalize(&raw))
+                tokio::task::spawn_blocking(move || normalize_cover(&raw))
                     .await
                     .ok()
                     .flatten()
