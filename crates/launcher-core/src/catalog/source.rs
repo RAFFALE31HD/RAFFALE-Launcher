@@ -7,7 +7,7 @@ use url::Url;
 
 use super::{
     endpoints::{CATALOG_URL, clean_https, valid_catalog_url},
-    manifest::{MANIFEST_LIMIT, Manifest, decode_manifest},
+    manifest::{MANIFEST_LIMIT, Manifest, decode_referenced_manifest},
     publication::{Catalog, PackEntry, decode_catalog},
 };
 use crate::error::{CatalogIssue, ErrorCode};
@@ -40,6 +40,13 @@ pub(super) enum Refresh {
     Published(Publication),
 }
 
+/// Return the build-time catalog public key as raw Minisign Base64, if configured.
+pub fn production_catalog_key() -> Option<&'static str> {
+    option_env!("RAFFALE_CATALOG_PUBLIC_KEY")
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+}
+
 impl CatalogSource {
     // JSON string escapes can expand each byte to six bytes. The remaining space
     // covers the bounded release identifiers and JSON field names.
@@ -54,28 +61,18 @@ impl CatalogSource {
         if bytes.len() > MANIFEST_LIMIT {
             return Err(ErrorCode::ManifestInvalid.into());
         }
-        if digest(bytes) != sha256 {
-            return Err(ErrorCode::ManifestHashMismatch.into());
-        }
-        decode_manifest(bytes)
+        decode_referenced_manifest(bytes, sha256)
     }
 
     pub(crate) fn check_manifest_binding(
         manifest: &Manifest,
         entry: &PackEntry,
     ) -> Result<(), CatalogIssue> {
-        if manifest.matches(entry) {
-            Ok(())
-        } else {
-            Err(ErrorCode::ManifestIdentityMismatch.into())
-        }
+        manifest.validate_identity(entry)
     }
 
     pub fn production() -> Result<Self, ErrorCode> {
-        let public_key = option_env!("RAFFALE_CATALOG_PUBLIC_KEY")
-            .map(str::trim)
-            .filter(|key| !key.is_empty())
-            .ok_or(ErrorCode::CatalogNotConfigured)?;
+        let public_key = production_catalog_key().ok_or(ErrorCode::CatalogNotConfigured)?;
         let url = option_env!("RAFFALE_CATALOG_URL")
             .filter(|url| !url.is_empty())
             .unwrap_or(CATALOG_URL);

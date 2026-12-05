@@ -9,6 +9,7 @@ use super::{
         Loader, MAX_EXACT_INTEGER, PackEntry, check_version, optional, public_access, valid_hash,
         valid_pack_id, valid_version,
     },
+    source::digest,
 };
 use crate::error::{CatalogIssue, ErrorCode};
 
@@ -118,11 +119,13 @@ pub struct Digests {
 }
 
 impl Manifest {
-    pub(super) fn matches(&self, entry: &PackEntry) -> bool {
-        self.pack_id == entry.id
+    pub(super) fn validate_identity(&self, entry: &PackEntry) -> Result<(), CatalogIssue> {
+        (self.pack_id == entry.id
             && self.version == entry.current_version
             && self.minecraft_version == entry.minecraft_version
-            && self.loader.id == entry.loader
+            && self.loader.id == entry.loader)
+            .then_some(())
+            .ok_or_else(|| ErrorCode::ManifestIdentityMismatch.into())
     }
 
     pub(super) fn client_options(&self) -> impl Iterator<Item = &ManagedFile> {
@@ -138,6 +141,23 @@ impl Manifest {
             }))
             .filter(|file| file.optional && file.side != Side::Server)
     }
+}
+
+/// Verify the exact manifest bytes and bind the decoded release to a validated catalog entry.
+pub fn validate_manifest_binding(raw: &[u8], pack: &PackEntry) -> Result<Manifest, CatalogIssue> {
+    let manifest = decode_referenced_manifest(raw, &pack.manifest.sha256)?;
+    manifest.validate_identity(pack)?;
+    Ok(manifest)
+}
+
+pub(super) fn decode_referenced_manifest(
+    raw: &[u8],
+    sha256: &str,
+) -> Result<Manifest, CatalogIssue> {
+    if digest(raw) != sha256 {
+        return Err(ErrorCode::ManifestHashMismatch.into());
+    }
+    decode_manifest(raw)
 }
 
 pub fn decode_manifest(raw: &[u8]) -> Result<Manifest, CatalogIssue> {

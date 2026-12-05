@@ -10,6 +10,11 @@ const PROTECTED: [&str; 5] = [
     "instance.json",
 ];
 
+/// Check a single destination against the portable path and reserved path rules.
+pub fn valid_destination(path: &str) -> bool {
+    canonical_destination(path).is_some()
+}
+
 pub(super) fn canonical_destination(path: &str) -> Option<String> {
     if path.is_empty() || path.len() > 200 {
         return None;

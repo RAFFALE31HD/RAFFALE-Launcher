@@ -43,3 +43,15 @@ supply the same variable before building. Catalog signing occurs in the publishe
 
 See the [catalog publication contract](../specs/003-catalog-manifests/contracts/publication.md)
 and [release validation guide](../specs/003-catalog-manifests/quickstart.md).
+
+In the separate modpacks repository, use a protected GitHub Actions environment for the
+publisher. Supply the encrypted key and passphrase through masked `PACK_CLI_SIGNING_KEY` and
+`PACK_CLI_SIGNING_PASSPHRASE` secrets. Keep publisher receipts and the control namespace out
+of uploaded artifacts. A local maintainer can instead use an external key file and the no-echo
+prompt. Keep the real publisher's build-time trust key separate from temporary fixture keys.
+
+Grant the publishing identity only the destination access required for its phase. Use
+`PACK_CLI_GITHUB_TOKEN` for repository-scoped GitHub access or the AWS SDK credential chain
+with a scoped short-lived identity for S3. Deploy the GitHub staging and activation commits
+explicitly, and wait for public readback before reporting activation. Follow the
+[pack-cli quickstart](../specs/010-pack-cli/quickstart.md) for recovery and retry handling.

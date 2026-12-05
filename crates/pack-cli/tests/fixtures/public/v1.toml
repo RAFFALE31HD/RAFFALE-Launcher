@@ -1,0 +1,24 @@
+schema_version = 1
+pack_id = "fixture"
+release_version = "v1"
+minecraft_version = "1.21.1"
+loader = "fabric"
+loader_version = "0.16.10"
+name = "Fixture"
+description = "Integrated publishing fixture"
+
+[cover]
+local = "cover.png"
+redistribution_evidence = "Fixture owned by the maintainer"
+
+[[files]]
+destination = "mods/local.jar"
+local = "local.jar"
+redistribution_evidence = "Fixture owned by the maintainer"
+
+[[files]]
+destination = "mods/optional.jar"
+local = "optional.jar"
+redistribution_evidence = "Fixture owned by the maintainer"
+optional = true
+default_enabled = false

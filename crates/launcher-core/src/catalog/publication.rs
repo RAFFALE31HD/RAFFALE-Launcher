@@ -93,7 +93,7 @@ pub(super) fn check_version(
 
 pub(super) use crate::fsutil::windows_device;
 
-pub(super) fn valid_pack_id(id: &str) -> bool {
+pub fn valid_pack_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && !windows_device(id)
@@ -105,7 +105,7 @@ pub(super) fn valid_pack_id(id: &str) -> bool {
         })
 }
 
-pub(super) fn valid_version(version: &str) -> bool {
+pub fn valid_version(version: &str) -> bool {
     version.len() <= 64
         && version
             .bytes()
