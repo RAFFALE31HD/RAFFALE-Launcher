@@ -1,0 +1,18 @@
+# Game Launch Contract
+
+[Specification](../spec.md) · [Data model](../data-model.md) · [IPC](ipc.md)
+
+## Admission and launch
+
+1. Acquire the configured data-root lease before shared instance admission. Serialize Play with installation, update, repair, option changes and removal for the same instance. Guarded launches block data relocation. On recovery, check persisted supervision records before granting a mutation or another launch. Fail closed for ambiguous live state.
+2. Bind the complete inventory's installed generation, signed release evidence and ready game generation. Reverify installed game artifacts and required pack content with feature 005 preservation semantics. Preserve the installed target when an update exists. Reject a known signed withdrawal or access denial.
+3. Resolve current settings and the active account through their existing owners. Prefer a valid instance memory override. Validate the effective maximum against the same memory bounds as Settings. Check entitlement, renewal or valid cached-session local play under the account contract. Recheck account selection, credential generation and the latest accepted catalog eligibility immediately before spawn. A signed withdrawal accepted during renewal blocks spawn. A failed refresh alone preserves an eligible installed selection. Establish a guarded ordering of the final checks and spawn, with no network operation inside the guarded boundary. A release without reviewed offline policy denies cached-session fallback.
+4. Expand the verified local launch handoff. Use the managed runtime and instance directory. Preserve JVM and main-class ordering, conditional metadata, exact installed loader arguments and native paths. A server comes only from the pinned installed release and contributes one appropriate online argument form. Validate unsupported or missing values before starting.
+5. Record spawn intent, spawn one direct child, then supervise it independently of the UI. On start failure, clear safe admission without reporting running. On completion reap the child, finish or bound diagnostic collection, settle the recovery record and release admission. Normal exit does not show crash guidance.
+
+## Diagnostics and window behavior
+
+1. Read standard and error streams without unbounded buffering. Sanitize before delivery, including across chunk boundaries. Strip non-display control data, redact known credentials and home paths and render as inert text. A slow or absent reader cannot stall or unbound the supervisor.
+2. Start crash-report attribution from a pre-spawn baseline. Only offer a confined, regular and safely attributable new or modified report for that session. Render its bounded sanitized text in-app. An ambiguous or unavailable report leaves the console copy option available when there is sanitized output.
+3. Track whether supervised launches changed the launcher window and whether it was subsequently restored by the player. With overlapping sessions, restore when the last session in the current window-hiding group finishes. Keep an accessible reopen path while monitoring continues. A failed visibility action keeps game supervision active and leaves the native window in its available state.
+4. If launcher supervision was interrupted, allow relaunch and mutation only after conclusively ruling out the prior child. A record without confirmed child identity can be cleared after a conclusively different boot from its recorded boot discriminator. Same-boot uncertainty, process-query failures, elapsed time and ambiguous PID reuse preserve the guard. No game command or raw diagnostic content is used to infer process identity.
