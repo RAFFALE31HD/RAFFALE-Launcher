@@ -75,6 +75,24 @@ async fn a_spawn_failure_releases_the_instance_and_rejects_an_old_root() {
         .unwrap()
         .play_selector
         .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        // Preserve the verified bytes and force a permission error from spawn.
+        // macOS can run executable text through a shell after a format error.
+        let guard = workflow
+            .service
+            .admit_launch(workflow.lease(), fixture::PACK_ID)
+            .unwrap();
+        let verified = workflow
+            .service
+            .verify_launch(&guard, selection.instance.generation)
+            .await
+            .unwrap();
+        let java = guard.root().join(verified.handoff.java.as_str());
+        std::fs::set_permissions(java, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
     let mut events = launcher.subscribe();
     launcher.start(selection.clone()).await.unwrap();
     let terminal = reach(&mut events, LaunchStage::StartFailed).await;

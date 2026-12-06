@@ -86,8 +86,12 @@ impl RecoveryRecord {
         self.validate(&self.pack_id)?;
         let path = Storage::new(root)?.prepare(&record_path(&self.pack_id)?)?;
         fsutil::write_atomic(&path, &serde_json::to_vec(self)?)?;
-        sync_directory(path.parent().ok_or_else(invalid)?)?;
-        sync_directory(root)
+        #[cfg(unix)]
+        {
+            sync_directory(path.parent().ok_or_else(invalid)?)?;
+            sync_directory(root)?;
+        }
+        Ok(())
     }
 
     fn validate(&self, pack_id: &str) -> io::Result<()> {
@@ -127,7 +131,11 @@ fn invalid() -> io::Error {
 pub(crate) fn clear(root: &Path, pack_id: &str) -> io::Result<()> {
     let path = Storage::new(root)?.path(&record_path(pack_id)?)?;
     match fs::remove_file(&path) {
-        Ok(()) => sync_directory(path.parent().ok_or_else(invalid)?),
+        Ok(()) => {
+            #[cfg(unix)]
+            sync_directory(path.parent().ok_or_else(invalid)?)?;
+            Ok(())
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
@@ -136,11 +144,6 @@ pub(crate) fn clear(root: &Path, pack_id: &str) -> io::Result<()> {
 #[cfg(unix)]
 fn sync_directory(path: &Path) -> io::Result<()> {
     fs::File::open(path)?.sync_all()
-}
-
-#[cfg(not(unix))]
-fn sync_directory(_: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 fn load(root: &Path, pack_id: &str) -> io::Result<Option<RecoveryRecord>> {
@@ -352,10 +355,10 @@ mod windows_process {
         let ok = unsafe {
             GetProcessTimes(
                 handle.as_raw_handle(),
-                &mut created,
-                &mut exited,
-                &mut kernel,
-                &mut user,
+                &raw mut created,
+                &raw mut exited,
+                &raw mut kernel,
+                &raw mut user,
             )
         };
         let started = (u64::from(created[1]) << 32) | u64::from(created[0]);
