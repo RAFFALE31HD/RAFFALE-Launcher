@@ -61,10 +61,10 @@ fn grant() -> Mock {
         })))
 }
 
-async fn ready_provider() -> MockServer {
+async fn ready_provider(expires_in: u64) -> MockServer {
     let server = MockServer::builder().start().await;
     grant().mount(&server).await;
-    minecraft_chain(&server, 300).await;
+    minecraft_chain(&server, expires_in).await;
     Mock::given(method("GET"))
         .and(path("/minecraft/profile"))
         .respond_with(
@@ -76,6 +76,13 @@ async fn ready_provider() -> MockServer {
         .mount(&server)
         .await;
     server
+}
+
+async fn disconnect_provider(provider: MockServer) {
+    let address = *provider.address();
+    drop(provider);
+    // Wiremock starts shutdown on drop. Wait until new connections are refused.
+    eventually(async || tokio::net::TcpStream::connect(address).await.is_err()).await;
 }
 
 #[tokio::test]
@@ -148,7 +155,7 @@ async fn entitlement_verification_cannot_restart_the_token_lifetime() {
 
 #[tokio::test]
 async fn a_warm_session_probes_server_reachability_and_honors_later_entitlement_denial() {
-    let provider = ready_provider().await;
+    let provider = ready_provider(300).await;
     let (_dir, service) = registered_service(Endpoints::local_fixture(&provider.uri()).unwrap());
     let selection = service
         .launch_account_view()
@@ -205,7 +212,7 @@ async fn a_warm_session_probes_server_reachability_and_honors_later_entitlement_
 
 #[tokio::test]
 async fn offline_play_requires_a_warm_session_and_explicit_fixture_policy() {
-    let provider = ready_provider().await;
+    let provider = ready_provider(300).await;
     let endpoints = Endpoints::local_fixture(&provider.uri()).unwrap();
     let (_dir, warm) = registered_service(endpoints.clone());
     let (_cold_dir, cold) = registered_service(endpoints);
@@ -213,7 +220,7 @@ async fn offline_play_requires_a_warm_session_and_explicit_fixture_policy() {
     warm.acquire_launch_account(selection, CachedSessionPolicy::default())
         .await
         .unwrap();
-    drop(provider);
+    disconnect_provider(provider).await;
 
     let mut spawns = 0;
     let production = async {
@@ -247,7 +254,7 @@ async fn offline_play_requires_a_warm_session_and_explicit_fixture_policy() {
 
 #[tokio::test]
 async fn a_switch_back_and_a_removal_both_invalidate_existing_handoffs() {
-    let provider = ready_provider().await;
+    let provider = ready_provider(300).await;
     let (_dir, service) = registered_service(Endpoints::local_fixture(&provider.uri()).unwrap());
     let selection = service
         .launch_account_view()
@@ -315,9 +322,7 @@ async fn switching_accounts_during_renewal_rejects_the_original_attempt() {
 
 #[tokio::test]
 async fn a_transport_failure_during_early_renewal_preserves_only_the_unexpired_session() {
-    let provider = MockServer::builder().start().await;
-    grant().mount(&provider).await;
-    minecraft_chain(&provider, 10).await;
+    let provider = ready_provider(10).await;
     let (_dir, service) = registered_service(Endpoints::local_fixture(&provider.uri()).unwrap());
     let selection = service
         .launch_account_view()
@@ -329,7 +334,7 @@ async fn a_transport_failure_during_early_renewal_preserves_only_the_unexpired_s
         .acquire_launch_account(selection, policy)
         .await
         .unwrap();
-    drop(provider);
+    disconnect_provider(provider).await;
 
     let offline = service
         .acquire_launch_account(selection, policy)
