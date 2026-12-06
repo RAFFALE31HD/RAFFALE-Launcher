@@ -30,6 +30,12 @@
   "settings": {
     "title": "Paramètres",
     "version": "Version {{version}}",
+    "gameWindow": {
+      "label": "Au démarrage de Minecraft",
+      "keep_visible": "Garder le lanceur ouvert",
+      "minimize": "Réduire le lanceur",
+      "close_window": "Fermer la fenêtre du lanceur"
+    },
     "memory": {
       "title": "Mémoire du jeu",
       "label": "Mémoire maximale",
@@ -66,6 +72,13 @@
     }
   },
   "errors": {
+    "launch_selection_stale": "La sélection a changé. Actualisez l’instance, puis réessayez.",
+    "launch_busy": "Une partie est déjà en cours de démarrage ou en cours. Attendez sa fin avant de réessayer.",
+    "launch_recovery_blocked": "Une partie précédente est peut-être encore en cours. Fermez Minecraft, puis relancez le lanceur.",
+    "launch_configuration_invalid": "La configuration de lancement est invalide. Vérifiez la mémoire de l’instance, puis réparez le modpack si nécessaire.",
+    "launch_spawn_failed": "Minecraft n’a pas pu démarrer. Réparez le modpack, puis réessayez.",
+    "launch_abnormal_exit": "Minecraft s’est arrêté de façon inattendue. Consultez la console ou le rapport disponible pour obtenir de l’aide.",
+    "launch_diagnostic_unavailable": "Ce diagnostic n’est plus disponible pour cette partie.",
     "memory_out_of_range": "Cette quantité de mémoire n'est pas autorisée sur cet ordinateur. Choisissez une valeur dans la plage proposée.",
     "data_dir_same": "Ce dossier est déjà votre dossier de données. Choisissez un autre dossier.",
     "data_dir_nested": "Le nouveau dossier ne peut pas se trouver dans le dossier actuel, ni le contenir. Choisissez un autre emplacement.",
@@ -213,6 +226,38 @@
       "verifying": "Vérification du catalogue…",
       "saving": "Enregistrement du catalogue…",
       "finished": "Catalogue actualisé."
+    }
+  },
+  "launch": {
+    "play": "Jouer",
+    "pending": "Demande de lancement…",
+    "refresh": "Actualiser l’état du jeu",
+    "diagnostics": {
+      "show": "Afficher la console",
+      "hide": "Masquer la console",
+      "copy": "Copier la console",
+      "copied": "Console copiée.",
+      "copyFallback": "Sélectionnez le texte ci-dessous pour le copier.",
+      "report": "Voir le rapport d’arrêt",
+      "hideReport": "Masquer le rapport d’arrêt",
+      "truncated": "Une partie du texte a été tronquée.",
+      "loading": "Lecture du diagnostic…"
+    },
+    "stage": {
+      "checking_installation": "Vérification de l’installation…",
+      "checking_account": "Vérification du compte Microsoft…",
+      "starting": "Démarrage de Minecraft…",
+      "running": "Partie en cours",
+      "start_failed": "Le jeu n’a pas démarré",
+      "exited_normally": "Partie terminée",
+      "crashed": "Arrêt inattendu de Minecraft",
+      "recovery_blocked": "Lancement bloqué par une partie précédente"
+    },
+    "memory": {
+      "current": "Mémoire maximale : {{effective}} Mio · Réglage global : {{global}} Mio",
+      "label": "Mémoire maximale de cette instance (Mio)",
+      "clear": "Utiliser le réglage global",
+      "save": "Enregistrer la mémoire"
     }
   },
   "modpacks": {

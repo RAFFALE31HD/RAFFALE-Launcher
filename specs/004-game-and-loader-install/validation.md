@@ -23,6 +23,8 @@ Each row reached readiness with official provider downloads and the launcher-man
 | Forge, spec 0 | 1.12.2 | 14.23.5.2859 | 1.8.0_202 | 1,650 | Pass | Pending feature 006 |
 | Forge, original profile | 1.7.10 | 10.13.4.1614 | 1.8.0_202 | 1,025 | Pass | Pending feature 006 |
 
+Feature 006 compared launch arguments for the installed compatibility cases using synthetic credentials. The entitled menu outcomes above remain pending until native tests run. [Feature 006 validation](../006-game-launch/validation.md#native-qualification)
+
 ## NeoForge reference qualification
 
 The process in [the quickstart](quickstart.md#manual-validation-record) produced identical JSON in two independent, fresh data roots with separate Bubblewrap stages. The Minecraft and NeoForge pins, installer and every processor input digest, managed Java runtime path with its manifest digest, and the seven output SHA-256 values are recorded in [the embedded inventory](../../crates/launcher-core/src/install/loaders/neoforge-output-inventory.json). Both candidate JSON files had SHA-256 `62753fec515692f1659069b3a880e67231e7247e95610e06a026b13e18ee69d7`. Neither reference-only run wrote an activation record. A third run used the normal installation path, matched the embedded reference and activated the ready record. The exact installer SHA-256 was `3fd19389ffc21d528ce5411a7e650d09201c9d7c911578362a17fa94559eb894`.

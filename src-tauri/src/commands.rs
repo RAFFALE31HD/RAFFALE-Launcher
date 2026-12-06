@@ -733,3 +733,120 @@ pub async fn modpack_delete(
         .remove(modpack_lease(&state)?, &pack_id, expected_generation)
         .await?)
 }
+
+use launcher_core::{
+    launch::{
+        console::ConsolePage,
+        crash::ReportPage,
+        error::LaunchError,
+        service::LaunchService,
+        state::{
+            DataRootRevision, InstanceMemoryView, InstanceSelector, LaunchView, PlaySelector,
+            SessionId, SessionSnapshot,
+        },
+    },
+    settings::GameWindowBehavior,
+};
+
+impl From<LaunchError> for CommandError {
+    fn from(error: LaunchError) -> Self {
+        Self(error.to_ipc())
+    }
+}
+
+fn launch_service(state: &AppState) -> CommandResult<&LaunchService> {
+    state
+        .launch
+        .as_ref()
+        .map_err(|error| CommandError(error.clone()))
+}
+
+#[tauri::command]
+pub async fn game_launch_get(
+    state: State<'_, AppState>,
+    pack_id: String,
+) -> CommandResult<LaunchView> {
+    Ok(launch_service(&state)?.view(&pack_id).await?)
+}
+
+#[tauri::command]
+pub async fn game_launch_start(
+    state: State<'_, AppState>,
+    selection: PlaySelector,
+) -> CommandResult<SessionSnapshot> {
+    Ok(launch_service(&state)?.start(selection).await?)
+}
+
+#[tauri::command]
+pub fn game_launch_set_instance_memory(
+    state: State<'_, AppState>,
+    selection: InstanceSelector,
+    max_memory_mib: Option<u32>,
+) -> CommandResult<InstanceMemoryView> {
+    Ok(launch_service(&state)?.set_instance_memory(&selection, max_memory_mib)?)
+}
+
+#[tauri::command]
+pub fn settings_set_game_window_behavior(
+    state: State<'_, AppState>,
+    behavior: GameWindowBehavior,
+) -> CommandResult<SettingsView> {
+    Ok(state.settings.set_game_window_behavior(behavior)?)
+}
+
+#[tauri::command]
+pub fn game_launch_console(
+    state: State<'_, AppState>,
+    pack_id: String,
+    data_root_revision: DataRootRevision,
+    session_id: SessionId,
+    after: Option<u64>,
+    through: Option<u64>,
+) -> CommandResult<ConsolePage> {
+    Ok(launch_service(&state)?.console(
+        &pack_id,
+        &data_root_revision,
+        &session_id,
+        after,
+        through,
+    )?)
+}
+
+#[tauri::command]
+pub fn game_launch_report(
+    state: State<'_, AppState>,
+    pack_id: String,
+    data_root_revision: DataRootRevision,
+    session_id: SessionId,
+    cursor: Option<u32>,
+) -> CommandResult<ReportPage> {
+    Ok(launch_service(&state)?.report(&pack_id, &data_root_revision, &session_id, cursor)?)
+}
+
+pub fn start_launch_events<R: Runtime>(app: AppHandle<R>, service: &LaunchService) {
+    let mut sessions = service.subscribe();
+    let mut console = service.subscribe_console();
+    let session_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match sessions.recv().await {
+                Ok(snapshot) => {
+                    let _ = session_app.emit_to(window::MAIN, "game-launch-changed", snapshot);
+                }
+                Err(_) if sessions.is_closed() => break,
+                Err(_) => {}
+            }
+        }
+    });
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match console.recv().await {
+                Ok(changed) => {
+                    let _ = app.emit_to(window::MAIN, "game-launch-console-changed", changed);
+                }
+                Err(_) if console.is_closed() => break,
+                Err(_) => {}
+            }
+        }
+    });
+}

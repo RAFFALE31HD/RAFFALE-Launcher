@@ -93,15 +93,11 @@ impl ModpackService {
             )?)
             .checked_add(1)
             .ok_or(ErrorCode::InstallTargetChanged)?;
-        let loader = &release.manifest().loader;
-        // The qualified source profile in R4 ignores adjacent .jar.disabled files.
-        let jar_policy = if loader.id == Loader::Fabric && loader.version == "0.20.1" {
-            JarDisablePolicy::Adjacent
-        } else {
-            JarDisablePolicy::Inactive
-        };
-        let desired =
-            snapshot::normalize_with_jar_policy(release.manifest(), &journal.choices, jar_policy)?;
+        let desired = snapshot::normalize_with_jar_policy(
+            release.manifest(),
+            &journal.choices,
+            jar_disable_policy(release),
+        )?;
         if desired.options() != &journal.choices {
             return Err(ErrorCode::InstallTargetChanged.into());
         }
@@ -545,7 +541,17 @@ async fn collect_on_pressure(
     Ok(())
 }
 
-async fn game_target(
+pub(super) fn jar_disable_policy(release: &VerifiedRelease) -> JarDisablePolicy {
+    let loader = &release.manifest().loader;
+    // The qualified source profile in R4 ignores adjacent .jar.disabled files.
+    if loader.id == Loader::Fabric && loader.version == "0.20.1" {
+        JarDisablePolicy::Adjacent
+    } else {
+        JarDisablePolicy::Inactive
+    }
+}
+
+pub(super) async fn game_target(
     guard: &PackMutationGuard,
     release: &VerifiedRelease,
     compatibility_mode: CompatibilityMode,

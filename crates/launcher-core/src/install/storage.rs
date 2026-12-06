@@ -39,21 +39,25 @@ impl Storage {
     }
 
     pub fn prepare(&self, path: &RelativePath) -> io::Result<PathBuf> {
-        self.confined(path, true)
+        self.confined(path, true, false)
     }
 
     pub fn path(&self, path: &RelativePath) -> io::Result<PathBuf> {
-        self.confined(path, false)
+        self.confined(path, false, false)
     }
 
-    fn confined(&self, path: &RelativePath, create: bool) -> io::Result<PathBuf> {
+    pub(crate) fn directory(&self, path: &RelativePath) -> io::Result<PathBuf> {
+        self.confined(path, false, true)
+    }
+
+    fn confined(&self, path: &RelativePath, create: bool, directory: bool) -> io::Result<PathBuf> {
         let mut result = self.root.clone();
         let mut parts = path.as_str().split('/').peekable();
         while let Some(component) = parts.next() {
             result.push(component);
             let parent = parts.peek().is_some();
             match fs::symlink_metadata(&result) {
-                Ok(metadata) => verify_destination(&metadata, parent)?,
+                Ok(metadata) => verify_destination(&metadata, parent || directory)?,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     if parent && create {
                         match fs::create_dir(&result) {

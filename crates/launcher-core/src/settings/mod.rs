@@ -6,6 +6,7 @@ pub mod store;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::error::CoreError;
 use crate::memory::MemoryBounds;
@@ -15,12 +16,25 @@ pub use self::store::SettingsStore;
 /// Current `settings.json` format version (data-model.md `Settings.schemaVersion`).
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// Launcher window behavior after the game process starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GameWindowBehavior {
+    #[default]
+    KeepVisible,
+    Minimize,
+    CloseWindow,
+}
+
 /// Persisted preferences. `None` means "use the computed default" so defaults follow the machine.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub data_dir: Option<PathBuf>,
     pub max_memory_mib: Option<u32>,
+    #[serde(default)]
+    pub game_window_behavior: GameWindowBehavior,
 }
 
 impl Settings {

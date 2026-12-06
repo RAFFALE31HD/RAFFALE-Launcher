@@ -83,3 +83,124 @@ pub fn spawn_ready_fallback<R: Runtime>(app: AppHandle<R>) {
         }
     });
 }
+
+use launcher_core::{launch::service::LaunchService, settings::GameWindowBehavior};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Default)]
+pub struct GameWindow {
+    active: BTreeSet<String>,
+    hidden: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VisibilityAction {
+    Minimize,
+    Hide,
+    Restore,
+}
+
+impl GameWindow {
+    fn reconcile(
+        &mut self,
+        running: &BTreeMap<String, GameWindowBehavior>,
+    ) -> Option<VisibilityAction> {
+        let mut has_hiding_game = false;
+        let mut action = None;
+        for (id, behavior) in running {
+            let next = match behavior {
+                GameWindowBehavior::KeepVisible => continue,
+                GameWindowBehavior::Minimize => VisibilityAction::Minimize,
+                GameWindowBehavior::CloseWindow => VisibilityAction::Hide,
+            };
+            has_hiding_game = true;
+            if !self.active.contains(id) && action != Some(VisibilityAction::Hide) {
+                action = Some(next);
+            }
+        }
+        self.active = running.keys().cloned().collect();
+        if self.hidden {
+            if has_hiding_game {
+                return None;
+            }
+            self.hidden = false;
+            return Some(VisibilityAction::Restore);
+        }
+        self.hidden = action.is_some();
+        action
+    }
+
+    pub fn reopened(&mut self) {
+        self.hidden = false;
+    }
+}
+
+pub fn start_game_window<R: Runtime>(app: AppHandle<R>, service: &LaunchService) {
+    let mut running = service.subscribe_running();
+    tauri::async_runtime::spawn(async move {
+        while running.changed().await.is_ok() {
+            let snapshot = running.borrow_and_update().clone();
+            let window_app = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let state = window_app.state::<AppState>();
+                let action = state
+                    .game_window
+                    .lock()
+                    .ok()
+                    .and_then(|mut window| window.reconcile(&snapshot));
+                if let (Some(action), Some(main)) = (action, window_app.get_webview_window(MAIN)) {
+                    let result = match action {
+                        VisibilityAction::Minimize => main.minimize(),
+                        VisibilityAction::Hide => main.hide(),
+                        VisibilityAction::Restore => {
+                            bring_to_front(&main);
+                            Ok(())
+                        }
+                    };
+                    if result.is_err()
+                        && let Ok(mut window) = state.game_window.lock()
+                    {
+                        window.reopened();
+                        tracing::warn!("game window visibility change failed");
+                    }
+                }
+            });
+        }
+    });
+}
+
+pub fn note_reopen<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<AppState>()
+        && let Ok(mut window) = state.game_window.lock()
+    {
+        window.reopened();
+    }
+}
+
+#[cfg(test)]
+mod game_window_tests {
+    use super::{GameWindow, GameWindowBehavior as Behavior, VisibilityAction as Action};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn an_overlapping_group_restores_once_and_reopen_cancels_restore() {
+        let mut state = GameWindow::default();
+        assert_eq!(state.reconcile(&BTreeMap::new()), None);
+        let first = BTreeMap::from([("first".into(), Behavior::Minimize)]);
+        assert_eq!(state.reconcile(&first), Some(Action::Minimize));
+        let both = BTreeMap::from([
+            ("first".into(), Behavior::Minimize),
+            ("next".into(), Behavior::CloseWindow),
+        ]);
+        assert_eq!(state.reconcile(&both), None);
+        let next = BTreeMap::from([("next".into(), Behavior::CloseWindow)]);
+        assert_eq!(state.reconcile(&next), None);
+        assert_eq!(state.reconcile(&BTreeMap::new()), Some(Action::Restore));
+        assert_eq!(state.reconcile(&BTreeMap::new()), None);
+
+        assert_eq!(state.reconcile(&next), Some(Action::Hide));
+        state.reopened();
+        assert_eq!(state.reconcile(&next), None);
+        assert_eq!(state.reconcile(&BTreeMap::new()), None);
+    }
+}

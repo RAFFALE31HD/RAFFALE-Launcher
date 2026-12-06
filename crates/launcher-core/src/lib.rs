@@ -7,6 +7,7 @@ pub mod error;
 mod fsutil;
 pub mod install;
 pub mod ipc_types;
+pub mod launch;
 pub mod logging;
 pub mod memory;
 pub mod modpacks;
