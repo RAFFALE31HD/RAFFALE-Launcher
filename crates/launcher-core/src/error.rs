@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::launch::error::LaunchError;
+
 /// Stable, English, `snake_case` identifier of an error shown to the player (FR-010, FR-010a).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -86,6 +88,13 @@ pub enum ErrorCode {
     ModpackRetentionFailed,
     ModpackConfirmationExpired,
     ModpackUnmanagedConflict,
+    LaunchSelectionStale,
+    LaunchBusy,
+    LaunchRecoveryBlocked,
+    LaunchConfigurationInvalid,
+    LaunchSpawnFailed,
+    LaunchAbnormalExit,
+    LaunchDiagnosticUnavailable,
 }
 
 /// Serializable error crossing the IPC boundary: `{ code, params }`.
@@ -183,6 +192,8 @@ pub enum CoreError {
     PathsUnavailable,
     #[error("account operation failed: {0}")]
     Account(ErrorCode),
+    #[error(transparent)]
+    Launch(#[from] LaunchError),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]
@@ -190,7 +201,7 @@ pub enum CoreError {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 76] = [
+    pub const ALL: [Self; 83] = [
         Self::MemoryOutOfRange,
         Self::DataDirSame,
         Self::DataDirNested,
@@ -267,6 +278,13 @@ impl ErrorCode {
         Self::ModpackRetentionFailed,
         Self::ModpackConfirmationExpired,
         Self::ModpackUnmanagedConflict,
+        Self::LaunchSelectionStale,
+        Self::LaunchBusy,
+        Self::LaunchRecoveryBlocked,
+        Self::LaunchConfigurationInvalid,
+        Self::LaunchSpawnFailed,
+        Self::LaunchAbnormalExit,
+        Self::LaunchDiagnosticUnavailable,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -347,6 +365,13 @@ impl ErrorCode {
             Self::ModpackRetentionFailed => "modpack_retention_failed",
             Self::ModpackConfirmationExpired => "modpack_confirmation_expired",
             Self::ModpackUnmanagedConflict => "modpack_unmanaged_conflict",
+            Self::LaunchSelectionStale => "launch_selection_stale",
+            Self::LaunchBusy => "launch_busy",
+            Self::LaunchRecoveryBlocked => "launch_recovery_blocked",
+            Self::LaunchConfigurationInvalid => "launch_configuration_invalid",
+            Self::LaunchSpawnFailed => "launch_spawn_failed",
+            Self::LaunchAbnormalExit => "launch_abnormal_exit",
+            Self::LaunchDiagnosticUnavailable => "launch_diagnostic_unavailable",
         }
     }
 }
@@ -373,6 +398,7 @@ impl CoreError {
             Self::BrowserOpenFailed { .. } => ErrorCode::BrowserOpenFailed,
             Self::LogsFolderOpenFailed { .. } => ErrorCode::LogsFolderOpenFailed,
             Self::Account(code) => *code,
+            Self::Launch(error) => error.code,
             Self::PathsUnavailable | Self::Io(_) | Self::Json(_) => ErrorCode::Internal,
         }
     }
@@ -381,6 +407,7 @@ impl CoreError {
     pub fn to_ipc(&self) -> IpcError {
         let mut params = BTreeMap::new();
         match self {
+            Self::Launch(error) => return error.to_ipc(),
             Self::DataDirInsufficientSpace {
                 required_bytes,
                 available_bytes,
@@ -408,7 +435,7 @@ mod tests {
     use super::*;
 
     /// Must match contracts/ipc.md "Error codes" exactly.
-    const CONTRACT_CODES: [&str; 76] = [
+    const CONTRACT_CODES: [&str; 83] = [
         "memory_out_of_range",
         "data_dir_same",
         "data_dir_nested",
@@ -485,6 +512,13 @@ mod tests {
         "modpack_retention_failed",
         "modpack_confirmation_expired",
         "modpack_unmanaged_conflict",
+        "launch_selection_stale",
+        "launch_busy",
+        "launch_recovery_blocked",
+        "launch_configuration_invalid",
+        "launch_spawn_failed",
+        "launch_abnormal_exit",
+        "launch_diagnostic_unavailable",
     ];
 
     #[test]

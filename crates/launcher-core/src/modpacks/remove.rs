@@ -14,6 +14,7 @@ use crate::{
         InstallTargetUnavailable, ModpackConfirmationExpired, ModpackRetentionFailed,
     },
     install::{archive::RelativePath, model::hex, storage::Storage},
+    launch::preferences::MEMORY_FILE,
 };
 
 use super::{
@@ -207,10 +208,12 @@ fn finish(
     let inactive = format!("{recovery}/inactive");
     let work = format!("modpack-work/instances/{}", record.pack_id);
     let source_inactive = directory(storage, &format!("{work}/inactive"))?;
-    let source_journal = RelativePath::new(&format!("{work}/journal.json"))?;
-    let saved_journal = RelativePath::new(&format!("{recovery}/journal.json"))?;
-    let source_journal = storage.path(&source_journal)?;
-    let saved_journal = storage.path(&saved_journal)?;
+    let record_paths = |file: &str| -> io::Result<_> {
+        let source = storage.path(&RelativePath::new(&format!("{work}/{file}"))?)?;
+        let saved = storage.path(&RelativePath::new(&format!("{recovery}/{file}"))?)?;
+        Ok((source, saved))
+    };
+    let records = [record_paths("journal.json")?, record_paths(MEMORY_FILE)?];
     let game_destination = directory(storage, &game)?;
     if let Some(active) = active {
         if game_destination.is_some() {
@@ -226,11 +229,13 @@ fn finish(
         }
         move_path(storage, &source, &storage.root().join(&inactive))?;
     }
-    if source_journal.try_exists()? {
-        if saved_journal.try_exists()? {
-            return Err(invalid("active and retained journals both exist"));
+    for (source, saved) in records {
+        if source.try_exists()? {
+            if saved.try_exists()? {
+                return Err(invalid("active and retained instance records both exist"));
+            }
+            move_path(storage, &source, &saved)?;
         }
-        move_path(storage, &source_journal, &saved_journal)?;
     }
 
     if let Some(inventory) = retained_inventory(storage, record, &game) {

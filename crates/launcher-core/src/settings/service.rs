@@ -10,7 +10,7 @@ use serde::Serialize;
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 use ts_rs::TS;
 
-use super::{Settings, SettingsStore};
+use super::{GameWindowBehavior, Settings, SettingsStore};
 use crate::data_dir::journal::JournalStore;
 use crate::data_dir::mover::{
     self, FileOps, MoveProgress, MoveRequest, PROGRESS_INTERVAL, RecoveryOutcome, StdFileOps,
@@ -43,11 +43,13 @@ pub struct SettingsView {
     pub data_dir_state: DataDirState,
     pub max_memory_mib: u32,
     pub memory: MemoryBounds,
+    pub game_window_behavior: GameWindowBehavior,
 }
 
 struct Inner {
     settings: Settings,
     state: DataDirState,
+    root_revision: String,
 }
 
 pub struct SettingsService {
@@ -68,12 +70,17 @@ pub struct SettingsService {
 #[derive(Debug)]
 pub struct DataRootLease {
     path: PathBuf,
+    revision: String,
     _guard: OwnedRwLockReadGuard<()>,
 }
 
 impl DataRootLease {
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub fn revision(&self) -> &str {
+        &self.revision
     }
 }
 
@@ -127,6 +134,7 @@ impl SettingsService {
             inner: Mutex::new(Inner {
                 settings,
                 state: DataDirState::Ready,
+                root_revision: new_root_revision(),
             }),
             root_lease: Arc::default(),
             data_root_changes: tokio::sync::watch::channel(()).0,
@@ -150,11 +158,16 @@ impl SettingsService {
             data_dir_state: inner.state,
             max_memory_mib: inner.settings.effective_max_memory(&self.bounds),
             memory: self.bounds,
+            game_window_behavior: inner.settings.game_window_behavior,
         }
     }
 
     pub fn bounds(&self) -> MemoryBounds {
         self.bounds
+    }
+
+    pub fn home_dir(&self) -> Option<&Path> {
+        self.paths.home_dir()
     }
 
     /// Effective data directory (saved or default).
@@ -180,12 +193,14 @@ impl SettingsService {
             .clone()
             .try_read_owned()
             .map_err(|_| CoreError::DataDirMoveInProgress)?;
-        let path = self
-            .available_data_dir()
-            .ok_or(CoreError::DataDirStateInvalid)?
-            .canonicalize()?;
+        let inner = self.lock();
+        if inner.state != DataDirState::Ready {
+            return Err(CoreError::DataDirStateInvalid);
+        }
+        let path = self.effective_dir(&inner.settings).canonicalize()?;
         Ok(DataRootLease {
             path,
+            revision: inner.root_revision.clone(),
             _guard: guard,
         })
     }
@@ -208,6 +223,32 @@ impl SettingsService {
             inner.settings = next;
         }
         tracing::info!(mib, "maximum memory changed");
+        Ok(self.view())
+    }
+
+    pub(crate) fn launch_defaults(&self) -> (u32, GameWindowBehavior) {
+        let inner = self.lock();
+        (
+            inner.settings.effective_max_memory(&self.bounds),
+            inner.settings.game_window_behavior,
+        )
+    }
+
+    pub fn set_game_window_behavior(
+        &self,
+        behavior: GameWindowBehavior,
+    ) -> Result<SettingsView, CoreError> {
+        let _root = self
+            .root_lease
+            .try_read()
+            .map_err(|_| CoreError::DataDirMoveInProgress)?;
+        {
+            let mut inner = self.lock();
+            let mut next = inner.settings.clone();
+            next.game_window_behavior = behavior;
+            self.store.save(&next)?;
+            inner.settings = next;
+        }
         Ok(self.view())
     }
 
@@ -255,6 +296,9 @@ impl SettingsService {
             .try_write()
             .map_err(|_| CoreError::DataDirMoveInProgress)?;
         self.preflight(target)?;
+        if crate::launch::recovery::any_blocked(&self.data_dir())? {
+            return Err(CoreError::DataDirMoveInProgress);
+        }
         let (from, mut settings) = {
             let mut inner = self.lock();
             inner.state = DataDirState::Moving;
@@ -274,6 +318,7 @@ impl SettingsService {
             let mut inner = self.lock();
             if result.is_ok() {
                 inner.settings = settings;
+                inner.root_revision = new_root_revision();
             }
             inner.state = DataDirState::Ready;
             self.data_root_changes.send_replace(());
@@ -312,6 +357,7 @@ impl SettingsService {
             self.store.save(&next)?;
             inner.settings = next;
             inner.state = DataDirState::Ready;
+            inner.root_revision = new_root_revision();
             self.data_root_changes.send_replace(());
         }
         tracing::info!("data directory adopted without moving content");
@@ -360,6 +406,10 @@ impl SettingsService {
 
 fn is_usable_dir(dir: &Path) -> bool {
     dir.is_dir() && tempfile::tempfile_in(dir).is_ok()
+}
+
+fn new_root_revision() -> String {
+    oauth2::CsrfToken::new_random().secret().clone()
 }
 
 #[cfg(test)]
@@ -444,6 +494,7 @@ mod tests {
             .save(&Settings {
                 data_dir: Some(f.tmp.path().join("usb-drive")),
                 max_memory_mib: None,
+                ..Settings::default()
             })
             .unwrap();
         let (svc, _) = start(&f);

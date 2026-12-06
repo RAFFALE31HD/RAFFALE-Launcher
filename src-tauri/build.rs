@@ -42,6 +42,12 @@ fn main() {
         "modpack_set_optional",
         "modpack_open_folder",
         "modpack_delete",
+        "game_launch_get",
+        "game_launch_start",
+        "game_launch_set_instance_memory",
+        "settings_set_game_window_behavior",
+        "game_launch_console",
+        "game_launch_report",
     ];
     let attributes = tauri_build::Attributes::new()
         .app_manifest(tauri_build::AppManifest::new().commands(commands));
