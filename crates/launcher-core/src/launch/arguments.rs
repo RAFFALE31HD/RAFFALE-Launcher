@@ -191,7 +191,20 @@ pub fn build_command(input: LaunchInput<'_>) -> Result<LaunchCommand, LaunchErro
     let mut game = Vec::new();
     let mut template = game_template.into_iter().peekable();
     let mut inserted_join = false;
+    let omit_xuid = identity.xuid.is_none() && supports_xuid_omission(handoff);
     while let Some(argument) = template.next() {
+        if omit_xuid {
+            if argument == "--xuid=${auth_xuid}" {
+                continue;
+            }
+            if argument == "--xuid"
+                && template
+                    .next_if(|value| value.as_str() == "${auth_xuid}")
+                    .is_some()
+            {
+                continue;
+            }
+        }
         let (name, inline) = argument
             .split_once('=')
             .map_or((argument.as_str(), false), |(name, _)| (name, true));
@@ -519,6 +532,24 @@ fn stable_quick_play(metadata: &LaunchMetadata) -> Option<bool> {
         [year, _] | [year, _, _] if *year >= 26 => Some(true),
         _ => None,
     }
+}
+
+// The pinned client entry points default an omitted --xuid to an empty Optional.
+// Loader overlays are qualified individually. See spec 006 validation.
+fn supports_xuid_omission(handoff: &LaunchHandoff) -> bool {
+    matches!(
+        (
+            handoff.minecraft.as_str(),
+            handoff.loader_version_id.as_deref()
+        ),
+        ("1.20.1" | "1.21.1" | "26.3", None)
+            | ("1.20.1", Some("quilt-loader-0.28.1-1.20.1"))
+            | (
+                "1.21.1",
+                Some("fabric-loader-0.20.1-1.21.1" | "1.21.1-forge-52.1.20" | "neoforge-21.1.172")
+            )
+            | ("26.3", Some("fabric-loader-0.20.1-26.3"))
+    )
 }
 
 fn is_join_option(name: &str) -> bool {

@@ -277,6 +277,18 @@ fn exact_feature_004_launch_matrix() {
             "{case}"
         );
         assert_eq!(snapshot(&command, &root), expected, "{case}");
+        let mut without_xuid = fixture.input(&instance);
+        without_xuid.server = Some(&server);
+        without_xuid.identity.xuid = None;
+        let without_xuid = build(without_xuid);
+        let mut expected_game = command.game;
+        if let Some(index) = expected_game
+            .iter()
+            .position(|argument| argument == "--xuid")
+        {
+            expected_game.drain(index..index + 2);
+        }
+        assert!(without_xuid.game == expected_game, "{case}");
     }
 }
 
@@ -403,6 +415,7 @@ fn rejects_unknown_placeholders_missing_identity_and_unsafe_paths() {
         &platform(OperatingSystem::Linux, Architecture::X64),
         None,
     );
+    fixture.handoff.loader_version_id = Some("unqualified-loader".into());
     let mut input = fixture.input(&instance);
     input.identity.xuid = None;
     assert!(
@@ -429,4 +442,44 @@ fn rejects_unknown_placeholders_missing_identity_and_unsafe_paths() {
         std::os::unix::fs::symlink(outside.path(), fixture.root.path().join(JAVA)).unwrap();
         assert!(build_command(fixture.input(&instance)).is_err());
     }
+}
+
+#[test]
+fn hosted_fabric_26_3_omits_a_missing_xuid_and_preserves_authentication() {
+    let fixture = Fixture::new(
+        "26.3",
+        &platform(OperatingSystem::Linux, Architecture::X64),
+        Some((
+            LoaderFamily::Fabric,
+            "0.20.1",
+            "fabric-26.3-profile.json",
+            None,
+        )),
+    );
+    let instance = relative("fixture");
+    let mut input = fixture.input(&instance);
+    input.identity.xuid = None;
+    let command = build(input);
+    assert_eq!(
+        command.main_class,
+        "net.fabricmc.loader.impl.launch.knot.KnotClient"
+    );
+    assert!(
+        !command
+            .game
+            .iter()
+            .any(|argument| argument.starts_with("--xuid"))
+    );
+    assert!(
+        command
+            .game
+            .windows(2)
+            .any(|pair| pair[0] == "--accessToken" && !pair[1].is_empty())
+    );
+    assert!(
+        command
+            .game
+            .windows(2)
+            .any(|pair| pair == ["--clientId", "fixture-client"])
+    );
 }
