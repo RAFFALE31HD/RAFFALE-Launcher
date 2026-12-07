@@ -91,6 +91,7 @@ pub enum ErrorCode {
     LaunchSelectionStale,
     LaunchBusy,
     LaunchRecoveryBlocked,
+    LaunchXuidUnavailable,
     LaunchConfigurationInvalid,
     LaunchSpawnFailed,
     LaunchAbnormalExit,
@@ -201,7 +202,7 @@ pub enum CoreError {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 83] = [
+    pub const ALL: [Self; 84] = [
         Self::MemoryOutOfRange,
         Self::DataDirSame,
         Self::DataDirNested,
@@ -281,6 +282,7 @@ impl ErrorCode {
         Self::LaunchSelectionStale,
         Self::LaunchBusy,
         Self::LaunchRecoveryBlocked,
+        Self::LaunchXuidUnavailable,
         Self::LaunchConfigurationInvalid,
         Self::LaunchSpawnFailed,
         Self::LaunchAbnormalExit,
@@ -368,6 +370,7 @@ impl ErrorCode {
             Self::LaunchSelectionStale => "launch_selection_stale",
             Self::LaunchBusy => "launch_busy",
             Self::LaunchRecoveryBlocked => "launch_recovery_blocked",
+            Self::LaunchXuidUnavailable => "launch_xuid_unavailable",
             Self::LaunchConfigurationInvalid => "launch_configuration_invalid",
             Self::LaunchSpawnFailed => "launch_spawn_failed",
             Self::LaunchAbnormalExit => "launch_abnormal_exit",
@@ -435,7 +438,7 @@ mod tests {
     use super::*;
 
     /// Must match contracts/ipc.md "Error codes" exactly.
-    const CONTRACT_CODES: [&str; 83] = [
+    const CONTRACT_CODES: [&str; 84] = [
         "memory_out_of_range",
         "data_dir_same",
         "data_dir_nested",
@@ -515,6 +518,7 @@ mod tests {
         "launch_selection_stale",
         "launch_busy",
         "launch_recovery_blocked",
+        "launch_xuid_unavailable",
         "launch_configuration_invalid",
         "launch_spawn_failed",
         "launch_abnormal_exit",

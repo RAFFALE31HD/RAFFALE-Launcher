@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Weak};
 
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 
 use super::{
     AccountService, Inner, Recovery, RegisteredAccount, RenewalMode, Session, State, namespace,
@@ -30,6 +30,7 @@ pub struct AuthorizedLaunchAccount {
     service: Weak<Inner>,
     uuid: String,
     username: String,
+    xuid: Option<SecretString>,
     client_id: String,
     namespace: String,
     selection_revision: u64,
@@ -65,13 +66,12 @@ impl AuthorizedLaunchAccount {
         self.connectivity
     }
 
-    pub const fn xuid(&self) -> Option<&str> {
-        // The approved flow currently supplies only the XSTS user hash.
-        None
+    pub fn xuid(&self) -> Option<&str> {
+        self.xuid.as_ref().map(ExposeSecret::expose_secret)
     }
 
     pub fn require_xuid(&self) -> Result<&str, ErrorCode> {
-        self.xuid().ok_or(ErrorCode::AuthProviderUnavailable)
+        self.xuid().ok_or(ErrorCode::LaunchXuidUnavailable)
     }
 }
 
@@ -129,6 +129,7 @@ impl AccountService {
                             service: Arc::downgrade(&self.0),
                             uuid: session.profile.uuid.clone(),
                             username: session.profile.username.clone(),
+                            xuid: session.profile.xuid.clone(),
                             client_id: client_id.to_owned(),
                             namespace: account.namespace.clone(),
                             selection_revision,

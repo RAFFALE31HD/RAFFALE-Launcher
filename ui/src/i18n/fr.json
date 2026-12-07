@@ -75,6 +75,7 @@
     "launch_selection_stale": "La sélection a changé. Actualisez l’instance, puis réessayez.",
     "launch_busy": "Une partie est déjà en cours de démarrage ou en cours. Attendez sa fin avant de réessayer.",
     "launch_recovery_blocked": "Une partie précédente est peut-être encore en cours. Fermez Minecraft, puis relancez le lanceur.",
+    "launch_xuid_unavailable": "Ce modpack a besoin d’un identifiant Xbox qui manque à votre session. Si le problème persiste après une reconnexion, contactez le support RAFFALE.",
     "launch_configuration_invalid": "La configuration de lancement est invalide. Vérifiez la mémoire de l’instance, puis réparez le modpack si nécessaire.",
     "launch_spawn_failed": "Minecraft n’a pas pu démarrer. Réparez le modpack, puis réessayez.",
     "launch_abnormal_exit": "Minecraft s’est arrêté de façon inattendue. Consultez la console ou le rapport disponible pour obtenir de l’aide.",

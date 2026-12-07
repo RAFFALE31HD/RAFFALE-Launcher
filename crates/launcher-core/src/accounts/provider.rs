@@ -44,6 +44,7 @@ pub struct VerifiedProfile {
     pub username: String,
     pub skin: Option<String>,
     pub minecraft: SecretString,
+    pub(super) xuid: Option<SecretString>,
     pub(super) expires: tokio::time::Instant,
     pub(super) wall_expiry: SystemTime,
 }
@@ -302,13 +303,13 @@ impl Provider {
                 "Properties":{"SandboxId":"RETAIL","UserTokens":[xbox.token.expose_secret()]},
                 "RelyingParty":XBOX_RELYING_PARTY,"TokenType":"JWT"
             })), Stage::Xsts).await?;
-        let user_hash = xsts
+        let xbox_identity = xsts
             .display_claims
             .and_then(|claims| claims.xui.into_iter().next())
             .filter(|claim| !claim.uhs.expose_secret().is_empty())
             .ok_or(ErrorCode::AuthProviderUnavailable)?;
         let minecraft: MinecraftToken = self.json(self.client.post(self.endpoints.login.clone())
-            .json(&json!({"identityToken":format!("XBL3.0 x={};{}",user_hash.uhs.expose_secret(),xsts.token.expose_secret())})), Stage::Login).await?;
+            .json(&json!({"identityToken":format!("XBL3.0 x={};{}",xbox_identity.uhs.expose_secret(),xsts.token.expose_secret())})), Stage::Login).await?;
         let received = tokio::time::Instant::now();
         let wall_received = SystemTime::now();
         let lifetime = Duration::from_secs(minecraft.expires_in);
@@ -351,6 +352,7 @@ impl Provider {
                 .find(|skin| skin.state == "ACTIVE")
                 .and_then(|skin| skin_digest(&skin.url)),
             minecraft: minecraft.access_token,
+            xuid: xbox_identity.xuid(),
             expires,
             wall_expiry,
         })
@@ -562,6 +564,18 @@ struct XboxClaims {
 struct XboxUser {
     #[serde(deserialize_with = "deserialize_secret")]
     uhs: SecretString,
+    xid: Option<serde_json::Value>,
+}
+
+impl XboxUser {
+    fn xuid(&self) -> Option<SecretString> {
+        let claim = self.xid.as_ref()?.as_str()?;
+        if claim.len() > 20 || !claim.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let id = claim.parse::<std::num::NonZeroU64>().ok()?;
+        Some(SecretString::from(id.to_string()))
+    }
 }
 #[derive(Deserialize)]
 struct MinecraftToken {

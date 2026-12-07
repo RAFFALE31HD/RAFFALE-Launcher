@@ -332,7 +332,7 @@ fn game_value<'a>(
             return Ok(Cow::Owned(format!("token:{access}:{uuid}")));
         }
         "clientid" => verified(identity.client_id, ErrorCode::ClientIdMissing)?,
-        "auth_xuid" => verified(identity.xuid, ErrorCode::AuthProviderUnavailable)?,
+        "auth_xuid" => verified(identity.xuid, ErrorCode::LaunchXuidUnavailable)?,
         "user_type" => "msa",
         "user_properties" => "{}",
         "game_assets" => {

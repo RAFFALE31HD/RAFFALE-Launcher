@@ -117,11 +117,35 @@ async fn simultaneous_launches_join_one_silent_renewal_without_changing_selectio
     assert_eq!(first.uuid(), ACCOUNT);
     assert_eq!(first.username(), "Player");
     assert_eq!(first.client_id(), CLIENT_ID);
-    assert_eq!(
-        first.require_xuid(),
-        Err(ErrorCode::AuthProviderUnavailable)
-    );
+    assert_eq!(first.require_xuid(), Err(ErrorCode::LaunchXuidUnavailable));
     service.check_launch_account(&first).await.unwrap();
+}
+
+#[tokio::test]
+async fn launch_retains_the_xsts_identity_claim_separately_from_the_user_hash() {
+    let provider = ready_provider(300).await;
+    let fixture_xuid = "202020";
+    Mock::given(method("POST"))
+        .and(path("/xsts/authorize"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "Token": "fixture-xsts-canary",
+            "DisplayClaims": {"xui": [{"uhs": "fixture-uhs-canary", "xid": fixture_xuid}]}
+        })))
+        .with_priority(1)
+        .mount(&provider)
+        .await;
+    let (_dir, service) = registered_service(Endpoints::local_fixture(&provider.uri()).unwrap());
+    let selection = service
+        .launch_account_view()
+        .await
+        .unwrap()
+        .selection_revision;
+    let account = service
+        .acquire_launch_account(selection, CachedSessionPolicy::default())
+        .await
+        .unwrap();
+    assert_eq!(account.xuid(), Some(fixture_xuid));
+    assert!(!format!("{account:?}").contains(fixture_xuid));
 }
 
 #[tokio::test]

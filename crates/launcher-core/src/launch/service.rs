@@ -500,8 +500,10 @@ impl LaunchService {
                             },
                         };
                         let command = build_command(inputs)?;
-                        let sanitizer =
-                            Sanitizer::new(self.0.home.as_deref(), &[token.expose_secret()]);
+                        let sanitizer = Sanitizer::new(
+                            self.0.home.as_deref(),
+                            &[token.expose_secret(), account.xuid().unwrap_or_default()],
+                        );
                         process::command(&command.executable, &command.working_directory)
                             .env("TMPDIR", &command.temporary_directory)
                             .env("TMP", &command.temporary_directory)

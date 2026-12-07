@@ -406,7 +406,7 @@ fn rejects_unknown_placeholders_missing_identity_and_unsafe_paths() {
     let mut input = fixture.input(&instance);
     input.identity.xuid = None;
     assert!(
-        matches!(build_command(input), Err(error) if error.code == ErrorCode::AuthProviderUnavailable)
+        matches!(build_command(input), Err(error) if error.code == ErrorCode::LaunchXuidUnavailable)
     );
     fixture
         .handoff

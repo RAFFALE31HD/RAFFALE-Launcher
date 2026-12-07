@@ -1064,6 +1064,7 @@ mod tests {
             username: String::new(),
             skin: None,
             minecraft: SecretString::from("fixture"),
+            xuid: None,
             expires: tokio::time::Instant::now() + Duration::from_secs(60),
             wall_expiry: SystemTime::now() + Duration::from_secs(60),
         };
