@@ -12,12 +12,14 @@ import {
   dataDirPick,
   logsOpenFolder,
   settingsGet,
+  settingsSetGameWindowBehavior,
   settingsSetMaxMemory,
 } from "../ipc/commands";
 import { toLauncherError } from "../ipc/errors";
 import { onMoveProgress } from "../ipc/events";
 import type { DataDirCandidate } from "../ipc/generated/DataDirCandidate";
 import type { IpcError } from "../ipc/generated/IpcError";
+import type { GameWindowBehavior } from "../ipc/generated/GameWindowBehavior";
 import type { MovePhase } from "../ipc/generated/MovePhase";
 import type { MoveProgress } from "../ipc/generated/MoveProgress";
 import type { SettingsView } from "../ipc/generated/SettingsView";
@@ -27,6 +29,7 @@ import styles from "./Settings.module.css";
 /** Saving waits for the player to stop moving the slider. */
 const MEMORY_SAVE_DELAY_MS = 400;
 const MIB = 1024 * 1024;
+const WINDOW_BEHAVIORS = ["keep_visible", "minimize", "close_window"] as const satisfies readonly GameWindowBehavior[];
 
 type Notice = "moved" | "adopted" | null;
 
@@ -40,6 +43,7 @@ export function Settings() {
   const [progress, setProgress] = useState<MoveProgress | null>(null);
   const [moving, setMoving] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const [savingWindow, setSavingWindow] = useState(false);
   const memoryLabelId = useId();
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -65,8 +69,25 @@ export function Settings() {
     setError(null);
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
-      settingsSetMaxMemory(mib).then(applyView).catch(fail);
+      settingsSetMaxMemory(mib).then((next) => {
+        setView((previous) => previous && { ...previous, maxMemoryMib: next.maxMemoryMib });
+      }).catch(fail);
     }, MEMORY_SAVE_DELAY_MS);
+  };
+
+  const changeWindowBehavior = async (value: string) => {
+    const behavior = WINDOW_BEHAVIORS.find((option) => option === value);
+    if (!behavior) return;
+    setSavingWindow(true);
+    setError(null);
+    try {
+      const next = await settingsSetGameWindowBehavior(behavior);
+      setView((previous) => previous && { ...previous, gameWindowBehavior: next.gameWindowBehavior });
+    } catch (raw) {
+      fail(raw);
+    } finally {
+      setSavingWindow(false);
+    }
   };
 
   const pick = async () => {
@@ -180,6 +201,18 @@ export function Settings() {
                 {t("settings.memory.lowRam", { total: formatBytes(view.memory.totalMib * MIB) })}
               </p>
             ) : null}
+          </section>
+
+          <section className={styles.group}>
+            <label className={styles.field}>
+              <span>{t("settings.gameWindow.label")}</span>
+              <select className={styles.select} value={view.gameWindowBehavior} disabled={savingWindow || moving}
+                onChange={(event) => void changeWindowBehavior(event.currentTarget.value)}>
+                {WINDOW_BEHAVIORS.map((behavior) => (
+                  <option key={behavior} value={behavior}>{t(`settings.gameWindow.${behavior}`)}</option>
+                ))}
+              </select>
+            </label>
           </section>
 
           <section className={styles.group}>

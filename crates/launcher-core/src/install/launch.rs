@@ -1,10 +1,21 @@
 //! Credential-free handoff to the game launch feature.
 
-use std::{collections::BTreeMap, io};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{self, Read as _},
+};
 
 use serde::{Deserialize, Serialize};
 
-use super::{archive::RelativePath, loaders::profile::Profile, mojang::GamePlan};
+use super::{
+    archive::RelativePath,
+    loaders::profile::Profile,
+    model::{ArtifactRole, HashAlgorithm, HashVerifier},
+    mojang::{GamePlan, LaunchMetadata, VersionReference, parse_launch_metadata},
+    resolve::Recipe,
+    storage::Storage,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -19,6 +30,58 @@ pub struct LaunchHandoff {
     pub jvm: Vec<String>,
     pub game: Vec<String>,
     pub logging: Option<(RelativePath, String)>,
+}
+
+/// Recover dynamic argument rules from a verified recipe without changing its generation.
+/// The caller verifies the ready inventory before using the returned metadata.
+pub fn verified_launch_metadata(storage: &Storage, recipe: &Recipe) -> io::Result<LaunchMetadata> {
+    // Same bound as the installation JSON reader.
+    const JSON_LIMIT: u64 = 32 * 1024 * 1024;
+    let minecraft = &recipe.target.minecraft;
+    let destination = RelativePath::new(&format!("versions/{minecraft}/{minecraft}.json"))?;
+    let artifact = recipe
+        .artifacts
+        .iter()
+        .find(|artifact| {
+            artifact.role == ArtifactRole::MinecraftMetadata && artifact.destination == destination
+        })
+        .ok_or_else(missing_metadata)?;
+    let sha1 = artifact
+        .hashes
+        .iter()
+        .find(|digest| digest.algorithm() == HashAlgorithm::Sha1)
+        .ok_or_else(missing_metadata)?;
+    let path = storage.path(&destination)?;
+    if !path.is_file() {
+        return Err(missing_metadata());
+    }
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(JSON_LIMIT + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > JSON_LIMIT
+        || artifact.size.is_some_and(|size| size != bytes.len() as u64)
+    {
+        return Err(missing_metadata());
+    }
+    let mut verifier = HashVerifier::new(&artifact.hashes)?;
+    verifier.update(&bytes);
+    if !verifier.matches() {
+        return Err(missing_metadata());
+    }
+    let reference = VersionReference {
+        id: minecraft.clone(),
+        url: artifact.source.to_string(),
+        sha1: sha1.expected().to_owned(),
+    };
+    parse_launch_metadata(&bytes, &reference, &recipe.target.platform)
+}
+
+fn missing_metadata() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "invalid installed launch metadata",
+    )
 }
 
 impl LaunchHandoff {
@@ -111,12 +174,24 @@ fn maven_slot(path: &RelativePath) -> Option<(&str, &str)> {
 }
 
 fn expand(argument: &str, values: &BTreeMap<String, String>) -> io::Result<String> {
+    expand_with(
+        argument,
+        |key| values.get(key).ok_or_else(unresolved),
+        unresolved,
+    )
+}
+
+pub(crate) fn expand_with<T: AsRef<str>, E>(
+    argument: &str,
+    mut resolve: impl FnMut(&str) -> Result<T, E>,
+    malformed: impl Fn() -> E,
+) -> Result<String, E> {
     let mut result = String::new();
     let mut remainder = argument;
     while let Some((before, after)) = remainder.split_once("${") {
         result.push_str(before);
-        let (key, next) = after.split_once('}').ok_or_else(unresolved)?;
-        result.push_str(values.get(key).ok_or_else(unresolved)?);
+        let (key, next) = after.split_once('}').ok_or_else(&malformed)?;
+        result.push_str(resolve(key)?.as_ref());
         remainder = next;
     }
     result.push_str(remainder);

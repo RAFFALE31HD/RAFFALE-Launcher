@@ -3,7 +3,7 @@
 #[path = "modpacks.rs"]
 mod support;
 
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use launcher_core::{
     catalog::CatalogService,
@@ -41,16 +41,20 @@ pub struct Workflow {
     pub downloads: MockServer,
     pub catalog: CatalogService,
     pub service: ModpackService,
-    settings: SettingsService,
+    pub settings: Arc<SettingsService>,
 }
 
 impl Workflow {
     pub async fn new() -> Self {
+        Self::with_java(b"fixture java", &[]).await
+    }
+
+    pub async fn with_java(java: &[u8], game_arguments: &[&str]) -> Self {
         let fixtures = Fixtures::new().await;
         let downloads = MockServer::start().await;
         Publication::V1.mount(&downloads, 5).await;
         support::publication(&fixtures.server, Publication::V1.signed(), 5).await;
-        mount_game(&downloads).await;
+        mount_game(&downloads, java, game_arguments).await;
         let catalog = fixtures.catalog_service();
         assert_eq!(catalog.refresh().await.publication_revision, Some(1));
         let game =
@@ -68,7 +72,7 @@ impl Workflow {
             downloads,
             catalog,
             service,
-            settings,
+            settings: Arc::new(settings),
         }
     }
 
@@ -160,7 +164,7 @@ pub async fn run(
     .expect("modpack operation did not terminate")
 }
 
-async fn mount_game(server: &MockServer) {
+async fn mount_game(server: &MockServer, java: &[u8], game_arguments: &[&str]) {
     fn reference(host: &str, path: &str, bytes: &[u8]) -> Value {
         json!({"url": format!("https://{host}{path}"), "sha1": hex(&Sha1::digest(bytes)), "size": bytes.len()})
     }
@@ -170,8 +174,8 @@ async fn mount_game(server: &MockServer) {
     let assets = br#"{"objects":{}}"#;
     let mut asset_ref = reference(metadata, "/fixture/assets", assets);
     asset_ref["id"] = "fixture".into();
-    let java = reference(data, "/fixture/java", b"fixture java");
-    let executable = json!({"type": "file", "executable": true, "downloads": {"raw": java}});
+    let java_ref = reference(data, "/fixture/java", java);
+    let executable = json!({"type": "file", "executable": true, "downloads": {"raw": java_ref}});
     let runtime =
         serde_json::to_vec(&json!({"files": {"bin/java": executable, "bin/java.exe": executable}}))
             .unwrap();
@@ -191,10 +195,10 @@ async fn mount_game(server: &MockServer) {
     .map(|platform| (platform.to_owned(), runtime_entry.clone()))
     .collect();
     let game = serde_json::to_vec(&json!({
-        "id": "1.21.1", "mainClass": "fixture.Main", "libraries": [],
+        "id": "1.21.1", "type": "release", "mainClass": "fixture.Main", "libraries": [],
         "downloads": {"client": reference(data, "/fixture/client", b"fixture client")},
         "javaVersion": {"component":component,"majorVersion":21}, "assetIndex": asset_ref,
-        "arguments": {"game": [], "jvm":["-cp", "${classpath}"]},
+        "arguments": {"game": game_arguments, "jvm":["-cp", "${classpath}"]},
     }))
     .unwrap();
     let mut game_ref = reference(metadata, "/fixture/game", &game);
@@ -207,7 +211,7 @@ async fn mount_game(server: &MockServer) {
         ("/fixture/assets", assets.to_vec()),
         ("/fixture/runtime", runtime),
         ("/fixture/client", b"fixture client".to_vec()),
-        ("/fixture/java", b"fixture java".to_vec()),
+        ("/fixture/java", java.to_vec()),
         (
             url::Url::parse(JAVA_INDEX).unwrap().path(),
             serde_json::to_vec(&java_index).unwrap(),

@@ -5,6 +5,8 @@ mod state;
 mod window;
 
 #[cfg(test)]
+mod game_launch_ipc_tests;
+#[cfg(test)]
 mod install_ipc_tests;
 #[cfg(test)]
 mod modpack_ipc_tests;
@@ -47,6 +49,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // Arguments are not logged: they may contain paths or future deep-link tokens.
             tracing::info!("second launch detected; focusing the existing window");
+            window::note_reopen(app);
             if let Some(main) = app.get_webview_window(window::MAIN) {
                 window::bring_to_front(&main);
             }
@@ -67,6 +70,32 @@ pub fn run() {
     };
 
     app.run(move |handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = &event {
+            window::note_reopen(handle);
+            if let Some(main) = handle.get_webview_window(window::MAIN) {
+                window::bring_to_front(&main);
+            }
+        }
+        if matches!(&event, RunEvent::WindowEvent { label, event: tauri::WindowEvent::Focused(true), .. } if label == window::MAIN) {
+            window::note_reopen(handle);
+        }
+        let supervising = handle.try_state::<AppState>().is_some_and(|state| {
+            state.launch.as_ref().is_ok_and(launcher_core::launch::service::LaunchService::requires_supervision)
+        });
+        if supervising {
+            match &event {
+                RunEvent::ExitRequested { api, .. } => api.prevent_exit(),
+                RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. }
+                    if label == window::MAIN => {
+                        api.prevent_close();
+                        if let Some(main) = handle.get_webview_window(window::MAIN) {
+                            let _ = main.hide();
+                        }
+                    }
+                _ => {}
+            }
+        }
         if matches!(
             &event,
             RunEvent::Resumed
@@ -133,6 +162,12 @@ fn invoke_handler<R: tauri::Runtime>()
         commands::modpack_set_optional,
         commands::modpack_open_folder,
         commands::modpack_delete,
+        commands::game_launch_get,
+        commands::game_launch_start,
+        commands::game_launch_set_instance_memory,
+        commands::settings_set_game_window_behavior,
+        commands::game_launch_console,
+        commands::game_launch_report,
     ]
 }
 
@@ -180,6 +215,10 @@ fn initialize<R: tauri::Runtime>(
     );
     if let Ok(service) = &state.modpacks {
         commands::start_modpack_events(app.handle().clone(), service);
+    }
+    if let Ok(service) = &state.launch {
+        commands::start_launch_events(app.handle().clone(), service);
+        window::start_game_window(app.handle().clone(), service);
     }
     app.manage(state);
     window::create_main(app.handle())?;

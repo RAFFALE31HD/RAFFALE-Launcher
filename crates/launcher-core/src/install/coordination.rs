@@ -43,7 +43,7 @@ pub struct PackMutationGuard(Arc<Admission>);
 struct Admission {
     key: PackKey,
     storage: Storage,
-    _lease: DataRootLease,
+    lease: DataRootLease,
 }
 
 impl PackMutationGuard {
@@ -57,11 +57,15 @@ impl PackMutationGuard {
         if !active_packs().insert(key.clone()) {
             return Err(ErrorCode::InstallBusy.into());
         }
-        Ok(Self(Arc::new(Admission {
+        let guard = Self(Arc::new(Admission {
             key,
             storage,
-            _lease: lease,
-        })))
+            lease,
+        }));
+        if crate::launch::recovery::blocked(guard.root(), pack.as_str()).unwrap_or(true) {
+            return Err(ErrorCode::LaunchRecoveryBlocked.into());
+        }
+        Ok(guard)
     }
 
     pub fn root(&self) -> &Path {
@@ -70,6 +74,10 @@ impl PackMutationGuard {
 
     pub fn pack(&self) -> &RelativePath {
         &self.key().pack
+    }
+
+    pub(crate) fn root_revision(&self) -> &str {
+        self.0.lease.revision()
     }
 
     /// Compare the accepted plan or journal with the current inventory under admission.
@@ -92,7 +100,7 @@ impl PackMutationGuard {
         &self.0.storage
     }
 
-    pub(super) fn inventory(&self) -> Result<Option<Inventory>, InstallFailure> {
+    pub(crate) fn inventory(&self) -> Result<Option<Inventory>, InstallFailure> {
         read_inventory(self.storage(), self.pack().as_str()).map_err(|error| match error.kind() {
             io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => {
                 ErrorCode::InstallMetadataInvalid.into()

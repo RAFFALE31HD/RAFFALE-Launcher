@@ -146,6 +146,7 @@ fn copy_failure_rolls_back_and_keeps_the_source() {
     let mut settings = Settings {
         data_dir: None,
         max_memory_mib: Some(4096),
+        ..Settings::default()
     };
     let ops = FailAfter {
         remaining: AtomicUsize::new(1),
@@ -209,6 +210,7 @@ fn crash_after_switch_is_completed_at_startup() {
         .save(&Settings {
             data_dir: Some(e.to.clone()),
             max_memory_mib: None,
+            ..Settings::default()
         })
         .unwrap();
     e.journal
@@ -232,6 +234,7 @@ fn settings_are_the_source_of_truth_when_the_journal_lags() {
         .save(&Settings {
             data_dir: Some(e.to.clone()),
             max_memory_mib: None,
+            ..Settings::default()
         })
         .unwrap();
     fs::create_dir_all(&e.to).unwrap();

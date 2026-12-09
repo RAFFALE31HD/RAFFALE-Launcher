@@ -1,13 +1,14 @@
 //! Managed state: core services shared by the command adapters.
 
-use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use launcher_core::accounts::AccountService;
 use launcher_core::catalog::CatalogService;
 use launcher_core::error::{ErrorCode, IpcError};
 use launcher_core::install::service::InstallationService;
+use launcher_core::launch::service::LaunchService;
 use launcher_core::modpacks::service::ModpackService;
 
 use launcher_core::data_dir::mover::RecoveryOutcome;
@@ -18,10 +19,12 @@ use launcher_core::social_links::SocialLinks;
 #[derive(Debug)]
 pub struct AppState {
     pub accounts: Result<AccountService, ErrorCode>,
-    pub settings: SettingsService,
+    pub settings: Arc<SettingsService>,
     pub catalog: CatalogService,
     pub installation: Result<InstallationService, IpcError>,
     pub modpacks: Result<ModpackService, IpcError>,
+    pub launch: Result<LaunchService, IpcError>,
+    pub game_window: Mutex<crate::window::GameWindow>,
     pub log: LogHandle,
     pub started_at: Instant,
     pub social_links: SocialLinks,
@@ -44,12 +47,24 @@ impl AppState {
         let modpacks = installation
             .clone()
             .map(|game| ModpackService::new(game, catalog.clone()));
+        let settings = Arc::new(settings);
+        let launch = modpacks.clone().map(|modpacks| {
+            LaunchService::new(
+                settings.clone(),
+                modpacks,
+                catalog.clone(),
+                accounts.clone(),
+                settings.home_dir().map(std::path::Path::to_path_buf),
+            )
+        });
         Self {
             accounts,
             settings,
             catalog,
             installation,
             modpacks,
+            launch,
+            game_window: Mutex::default(),
             log,
             started_at,
             social_links: SocialLinks::embedded(),

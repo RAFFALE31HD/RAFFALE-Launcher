@@ -13,6 +13,7 @@ const VIEW: SettingsView = {
   dataDirIsDefault: true,
   dataDirState: "ready",
   maxMemoryMib: 2048,
+  gameWindowBehavior: "keep_visible",
   memory: {
     totalMib: 8192,
     reserveMib: 2048,
@@ -212,4 +213,18 @@ describe("Settings logs action", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Impossible d'ouvrir le dossier des journaux");
   });
+});
+
+
+it("persists the launcher window behavior", async () => {
+  const calls = backend({
+    settings_set_game_window_behavior: () => ({ ...VIEW, gameWindowBehavior: "minimize" }),
+  });
+  render(<Settings />);
+  const selector = await screen.findByRole("combobox", { name: "Au démarrage de Minecraft" });
+  await userEvent.selectOptions(selector, "minimize");
+  await waitFor(() => expect(calls).toContainEqual({
+    cmd: "settings_set_game_window_behavior", payload: { behavior: "minimize" },
+  }));
+  expect(selector instanceof HTMLSelectElement && selector.value).toBe("minimize");
 });

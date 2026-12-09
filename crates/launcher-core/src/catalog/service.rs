@@ -467,9 +467,21 @@ impl CatalogService {
         &self,
         release: &VerifiedRelease,
     ) -> Result<(), CatalogIssue> {
+        self.with_known_eligibility(release, async {}).await
+    }
+
+    /// Serialize the final synchronous action with acceptance of a new publication.
+    pub(crate) async fn with_known_eligibility<T>(
+        &self,
+        release: &VerifiedRelease,
+        action: impl std::future::Future<Output = T>,
+    ) -> Result<T, CatalogIssue> {
         self.initialize().await;
         let state = self.0.state.lock().await;
-        self.known_eligibility(&state, release)
+        self.known_eligibility(&state, release)?;
+        let result = action.await;
+        drop(state);
+        Ok(result)
     }
 
     fn known_eligibility(

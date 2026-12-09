@@ -27,6 +27,7 @@ fn values_survive_a_restart() {
     let saved = Settings {
         data_dir: Some(PathBuf::from("/games/raffale")),
         max_memory_mib: Some(4096),
+        ..Settings::default()
     };
     store(&tmp).save(&saved).unwrap();
     // A new store instance simulates a new launcher process (SC-003).
@@ -40,13 +41,14 @@ fn file_format_is_versioned_camel_case_json() {
     s.save(&Settings {
         data_dir: None,
         max_memory_mib: Some(2048),
+        ..Settings::default()
     })
     .unwrap();
     let json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(s.path()).unwrap()).unwrap();
     assert_eq!(
         json,
-        serde_json::json!({ "schemaVersion": SCHEMA_VERSION, "dataDir": null, "maxMemoryMib": 2048 })
+        serde_json::json!({ "schemaVersion": SCHEMA_VERSION, "dataDir": null, "maxMemoryMib": 2048, "gameWindowBehavior": "keep_visible" })
     );
 }
 
@@ -93,6 +95,7 @@ fn failed_write_leaves_the_previous_file_intact() {
     let before = Settings {
         data_dir: None,
         max_memory_mib: Some(3072),
+        ..Settings::default()
     };
     s.save(&before).unwrap();
     let dir = s.path().parent().unwrap().to_path_buf();
@@ -100,6 +103,7 @@ fn failed_write_leaves_the_previous_file_intact() {
     let result = s.save(&Settings {
         data_dir: None,
         max_memory_mib: Some(4096),
+        ..Settings::default()
     });
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(result.is_err());
@@ -111,12 +115,14 @@ fn out_of_range_memory_is_clamped_on_load() {
     let mut settings = Settings {
         data_dir: None,
         max_memory_mib: Some(64_000),
+        ..Settings::default()
     };
     assert!(settings.normalize(&eight_gib()));
     assert_eq!(settings.max_memory_mib, Some(6144));
     let mut ok = Settings {
         data_dir: None,
         max_memory_mib: Some(4096),
+        ..Settings::default()
     };
     assert!(!ok.normalize(&eight_gib()));
 }
@@ -126,6 +132,7 @@ fn invalid_memory_is_refused_and_previous_value_kept() {
     let mut settings = Settings {
         data_dir: None,
         max_memory_mib: Some(4096),
+        ..Settings::default()
     };
     for bad in [512, 1500, 6656] {
         let err = settings.set_max_memory(bad, &eight_gib()).unwrap_err();
@@ -146,6 +153,7 @@ fn effective_memory_falls_back_to_the_default() {
     let set = Settings {
         data_dir: None,
         max_memory_mib: Some(5120),
+        ..Settings::default()
     };
     assert_eq!(set.effective_max_memory(&bounds), 5120);
 }

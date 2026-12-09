@@ -60,6 +60,17 @@ pub struct GamePlan {
     pub game_arguments: Vec<String>,
 }
 
+/// Launch-time argument rules recovered from the exact pinned game JSON.
+#[derive(Debug)]
+pub struct LaunchMetadata {
+    pub(crate) version: String,
+    pub(crate) version_type: Option<String>,
+    pub(crate) local_game: Vec<String>,
+    pub(crate) local_jvm: Vec<String>,
+    pub(crate) multiplayer_game: Vec<String>,
+    pub(crate) multiplayer_jvm: Vec<String>,
+}
+
 #[derive(Debug)]
 pub struct NativeArchive {
     pub artifact: Artifact,
@@ -70,6 +81,8 @@ pub struct NativeArchive {
 #[serde(rename_all = "camelCase")]
 struct GameManifest {
     id: String,
+    #[serde(rename = "type")]
+    version_type: Option<String>,
     main_class: String,
     downloads: ClientDownload,
     libraries: Vec<Library>,
@@ -235,24 +248,12 @@ pub fn parse_game(
             Ok::<_, io::Error>((artifact, entry.client.argument))
         })
         .transpose()?;
-    let (game_arguments, jvm_arguments) = if let Some(arguments) = manifest.arguments {
-        (
-            resolve_args(arguments.game, platform, &BTreeMap::new())?,
-            resolve_args(arguments.jvm, platform, &BTreeMap::new())?,
-        )
-    } else {
-        let arguments = manifest
-            .minecraft_arguments
-            .ok_or_else(|| invalid("missing Minecraft launch arguments"))?;
-        (
-            legacy_tokens(&arguments)?,
-            vec![
-                "-Djava.library.path=${natives_directory}".into(),
-                "-cp".into(),
-                "${classpath}".into(),
-            ],
-        )
-    };
+    let (game_arguments, jvm_arguments) = argument_vectors(
+        manifest.arguments.as_ref(),
+        manifest.minecraft_arguments.as_deref(),
+        platform,
+        &BTreeMap::new(),
+    )?;
     Ok(GamePlan {
         version: manifest.id,
         java_component: manifest.java_version.component,
@@ -268,6 +269,55 @@ pub fn parse_game(
         jvm_arguments,
         game_arguments,
     })
+}
+
+pub fn parse_launch_metadata(
+    bytes: &[u8],
+    reference: &VersionReference,
+    platform: &Platform,
+) -> io::Result<LaunchMetadata> {
+    verify(bytes, &reference.sha1)?;
+    let manifest: GameManifest = serde_json::from_slice(bytes)?;
+    if manifest.id != reference.id {
+        return Err(invalid("Minecraft metadata identity mismatch"));
+    }
+    let arguments = manifest.arguments.as_ref();
+    let legacy = manifest.minecraft_arguments.as_deref();
+    let (local_game, local_jvm) = argument_vectors(arguments, legacy, platform, &BTreeMap::new())?;
+    let multiplayer = BTreeMap::from([("is_quick_play_multiplayer".to_owned(), true)]);
+    let (multiplayer_game, multiplayer_jvm) =
+        argument_vectors(arguments, legacy, platform, &multiplayer)?;
+    Ok(LaunchMetadata {
+        version: manifest.id,
+        version_type: manifest.version_type,
+        local_game,
+        local_jvm,
+        multiplayer_game,
+        multiplayer_jvm,
+    })
+}
+
+fn argument_vectors(
+    arguments: Option<&Arguments>,
+    legacy: Option<&str>,
+    platform: &Platform,
+    features: &BTreeMap<String, bool>,
+) -> io::Result<(Vec<String>, Vec<String>)> {
+    if let Some(arguments) = arguments {
+        return Ok((
+            resolve_args(&arguments.game, platform, features)?,
+            resolve_args(&arguments.jvm, platform, features)?,
+        ));
+    }
+    let legacy = legacy.ok_or_else(|| invalid("missing Minecraft launch arguments"))?;
+    Ok((
+        legacy_tokens(legacy)?,
+        vec![
+            "-Djava.library.path=${natives_directory}".into(),
+            "-cp".into(),
+            "${classpath}".into(),
+        ],
+    ))
 }
 
 fn resolve_libraries(
@@ -333,18 +383,18 @@ fn classifier_matches(coordinate: &str, platform: &Platform) -> bool {
 }
 
 pub(super) fn resolve_args(
-    entries: Vec<Argument>,
+    entries: impl AsRef<[Argument]>,
     platform: &Platform,
     features: &BTreeMap<String, bool>,
 ) -> io::Result<Vec<String>> {
     let mut arguments = Vec::new();
-    for entry in entries {
+    for entry in entries.as_ref() {
         match entry {
-            Argument::Plain(value) => arguments.push(value),
-            Argument::Conditional { rules, value } if rules_allow(&rules, platform, features)? => {
+            Argument::Plain(value) => arguments.push(value.clone()),
+            Argument::Conditional { rules, value } if rules_allow(rules, platform, features)? => {
                 match value {
-                    ArgumentValue::One(value) => arguments.push(value),
-                    ArgumentValue::Many(values) => arguments.extend(values),
+                    ArgumentValue::One(value) => arguments.push(value.clone()),
+                    ArgumentValue::Many(values) => arguments.extend(values.iter().cloned()),
                 }
             }
             Argument::Conditional { .. } => {}

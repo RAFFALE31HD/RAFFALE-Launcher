@@ -283,6 +283,10 @@ use crate::{
         archive::RelativePath, coordination::PackMutationGuard, platform::CompatibilityMode,
         storage::Storage,
     },
+    launch::{
+        error::LaunchError,
+        selection::{self, VerifiedSelection},
+    },
     settings::service::DataRootLease,
 };
 
@@ -416,6 +420,106 @@ impl ModpackService {
             .0
             .game
             .admit_pack(lease, &RelativePath::new(pack_id)?)?)
+    }
+
+    pub fn admit_launch(
+        &self,
+        lease: DataRootLease,
+        pack_id: &str,
+    ) -> Result<PackMutationGuard, LaunchError> {
+        self.admit(lease, pack_id)
+            .map_err(|error| match error.code {
+                ErrorCode::InstallBusy => ErrorCode::LaunchBusy.into(),
+                code => code.into(),
+            })
+    }
+
+    pub async fn verify_launch(
+        &self,
+        guard: &PackMutationGuard,
+        generation: u64,
+    ) -> Result<VerifiedSelection, LaunchError> {
+        let inventory = guard
+            .inventory()
+            .map_err(|error| error.code)?
+            .filter(selection::installed)
+            .ok_or(ErrorCode::InstallTargetUnavailable)?;
+        if inventory.generation != generation {
+            return Err(ErrorCode::LaunchSelectionStale.into());
+        }
+        let release = self.launch_release(guard.root(), &inventory).await?;
+        // Failed refresh leaves the last accepted signed publication authoritative.
+        let _ = self.0.catalog.refresh().await;
+        self.0
+            .catalog
+            .check_known_eligibility(&release)
+            .await
+            .map_err(|issue| issue.code)?;
+        let target = executor::game_target(guard, &release, inventory.compatibility_mode)
+            .await
+            .map_err(|error| error.code)?;
+        let prepared = inventory
+            .prepared_game_generation
+            .as_deref()
+            .ok_or(ErrorCode::InstallTargetUnavailable)?;
+        let (handoff, metadata) = self
+            .0
+            .game
+            .launch_handoff(guard, prepared, &target)
+            .await
+            .map_err(|error| error.code)?;
+
+        let storage = Storage::new(guard.root()).map_err(|_| ErrorCode::InstallDataUnavailable)?;
+        let desired = super::snapshot::normalize_with_jar_policy(
+            release.manifest(),
+            &inventory.optional_choices,
+            executor::jar_disable_policy(&release),
+        )
+        .map_err(|_| ErrorCode::InstallMetadataInvalid)?;
+        tokio::task::spawn_blocking(move || {
+            let pending = read_journal(&storage, &inventory.pack_id, recovery::validate_action)
+                .map_err(|_| ErrorCode::InstallMetadataInvalid)?;
+            if pending.is_some_and(|journal| {
+                matches!(
+                    journal.phase,
+                    JournalPhase::Applying | JournalPhase::Committed
+                )
+            }) {
+                return Err(ErrorCode::InstallTargetUnavailable.into());
+            }
+            selection::verify_files(&storage, &inventory, &desired)
+        })
+        .await
+        .map_err(|_| ErrorCode::Internal)??;
+        Ok(VerifiedSelection {
+            release,
+            handoff,
+            metadata,
+        })
+    }
+
+    pub(crate) async fn launch_release(
+        &self,
+        root: &Path,
+        inventory: &Inventory,
+    ) -> Result<VerifiedRelease, LaunchError> {
+        let evidence = inventory
+            .release_evidence
+            .as_deref()
+            .ok_or(ErrorCode::InstallTargetUnavailable)?;
+        let release = self
+            .0
+            .catalog
+            .load_release_evidence(root, evidence)
+            .await
+            .map_err(|issue| issue.code)?;
+        if release.pack_id() != inventory.pack_id
+            || Some(release.version()) != inventory.installed_version.as_deref()
+            || Some(release.manifest_digest()) != inventory.manifest_digest.as_deref()
+        {
+            return Err(ErrorCode::InstallTargetChanged.into());
+        }
+        Ok(release)
     }
 
     #[expect(

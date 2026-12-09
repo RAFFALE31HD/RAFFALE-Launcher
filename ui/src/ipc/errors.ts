@@ -80,6 +80,14 @@ const ERROR_CODES = [
   "modpack_unmanaged_conflict",
   "modpack_confirmation_expired",
   "modpack_retention_failed",
+  "launch_selection_stale",
+  "launch_busy",
+  "launch_recovery_blocked",
+  "launch_xuid_unavailable",
+  "launch_configuration_invalid",
+  "launch_spawn_failed",
+  "launch_abnormal_exit",
+  "launch_diagnostic_unavailable",
 ] as const satisfies readonly ErrorCode[];
 
 // Compile-time guard: a code added in the core but missing above fails `tsc`.
@@ -246,6 +254,16 @@ export function errorMessage(t: TFunction, error: IpcError, params: Record<strin
       return t("errors.modpack_confirmation_expired");
     case "modpack_retention_failed":
       return t("errors.modpack_retention_failed");
+    case "launch_selection_stale":
+    case "launch_busy":
+    case "launch_recovery_blocked":
+    case "launch_xuid_unavailable":
+      return t("errors.launch_xuid_unavailable");
+    case "launch_configuration_invalid":
+    case "launch_spawn_failed":
+    case "launch_abnormal_exit":
+    case "launch_diagnostic_unavailable":
+      return t(`errors.${error.code}`);
     default: {
       const unreachable: never = error.code;
       return unreachable;

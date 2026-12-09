@@ -19,6 +19,7 @@ import type { ModpackInstances } from "../ipc/generated/ModpackInstances";
 import type { ModpackProgress } from "../ipc/generated/ModpackProgress";
 import type { ModpackRetainedFolder } from "../ipc/generated/ModpackRetainedFolder";
 import styles from "./Modpacks.module.css";
+import { LaunchControls, useLaunch } from "./Modpacks.launch";
 
 function isNewer(current: ModpackProgress | undefined, next: ModpackProgress) {
   return !current || next.operationId > current.operationId
@@ -240,7 +241,9 @@ export function InstanceControls({
   const installed = instance?.installedVersion ?? null;
   const generation = instance?.generation ?? null;
   const active = isActive(progress);
-  const locked = active || pending;
+  const launch = useLaunch(packId, generation);
+  const mutationLocked = active || pending;
+  const locked = mutationLocked || launch.busy;
   const available = target !== null && localReady && (!instance
     || (instance.latestEligible && instance.advertisedVersion === target.version));
   const canInstall = available && status === "absent";
@@ -289,6 +292,7 @@ export function InstanceControls({
           {gameVersion ? <GameReadiness packId={packId} version={gameVersion} /> : null}
         </div>
       ) : null}
+      {generation !== null ? <LaunchControls launch={launch} mutationLocked={mutationLocked} /> : null}
       {progress ? <OperationProgress progress={progress} /> : null}
       {lastIssue ? <ErrorNotice error={lastIssue} /> : null}
       <div className={styles.instanceActions}>

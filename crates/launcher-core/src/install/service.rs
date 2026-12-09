@@ -357,6 +357,22 @@ impl InstallationService {
         verify_record(guard.storage(), &record, cancellation).await
     }
 
+    pub(crate) async fn launch_handoff(
+        &self,
+        guard: &PackMutationGuard,
+        generation: &str,
+        target: &InstallTarget,
+    ) -> Result<(LaunchHandoff, super::mojang::LaunchMetadata), InstallFailure> {
+        let record = self.pinned_record(guard, Some(generation))?;
+        if !same_game_target(&record.recipe.target, target) {
+            return Err(ErrorCode::InstallTargetChanged.into());
+        }
+        verify_record(guard.storage(), &record, &CancellationToken::new()).await?;
+        let metadata = super::launch::verified_launch_metadata(guard.storage(), &record.recipe)
+            .map_err(|_| ErrorCode::InstallMetadataInvalid)?;
+        Ok((record.recipe.handoff, metadata))
+    }
+
     fn begin_standalone(
         &self,
         guard: PackMutationGuard,

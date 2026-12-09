@@ -2,6 +2,7 @@
 
 pub mod avatar;
 pub mod endpoints;
+mod launch;
 pub mod loopback;
 pub mod provider;
 pub mod store;
@@ -20,8 +21,10 @@ use tokio::sync::{Mutex, broadcast, watch};
 use url::Url;
 
 use self::endpoints::{Endpoints, configured_client_id};
+use self::launch::is_positive_denial;
+pub use self::launch::{AuthorizedLaunchAccount, LaunchAccountView, LaunchConnectivity};
 use self::loopback::BrowserCallback;
-use self::provider::{MicrosoftGrant, Provider, VerifiedProfile};
+use self::provider::{MicrosoftGrant, Provider, REQUEST_TIMEOUT, VerifiedProfile};
 use self::store::{Recovery, RegisteredAccount, Registry, RegistryStore, canonical_uuid};
 use self::token_store::{NativeTokenStore, TokenStore, credential_location, namespace};
 use crate::error::ErrorCode;
@@ -63,25 +66,38 @@ struct Inner {
 
 struct Session {
     profile: VerifiedProfile,
-    expires: tokio::time::Instant,
-    wall_expiry: SystemTime,
+    revision: u64,
 }
 
 impl Session {
-    fn new(profile: VerifiedProfile) -> Self {
-        let now = tokio::time::Instant::now();
-        let wall_now = SystemTime::now();
-        Self {
-            expires: now.checked_add(profile.expires_in).unwrap_or(now),
-            wall_expiry: wall_now.checked_add(profile.expires_in).unwrap_or(wall_now),
-            profile,
-        }
+    const fn new(profile: VerifiedProfile, revision: u64) -> Self {
+        Self { profile, revision }
     }
 
     fn is_valid(&self) -> bool {
-        // Some platforms pause their monotonic clock during system suspend.
-        self.expires > tokio::time::Instant::now() && self.wall_expiry > SystemTime::now()
+        !self.expires_within(Duration::ZERO)
     }
+
+    fn expires_within(&self, duration: Duration) -> bool {
+        // Some platforms pause their monotonic clock during system suspend.
+        self.profile
+            .expires
+            .saturating_duration_since(tokio::time::Instant::now())
+            <= duration
+            || self
+                .profile
+                .wall_expiry
+                .duration_since(SystemTime::now())
+                .unwrap_or_default()
+                <= duration
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RenewalMode {
+    Automatic,
+    Manual,
+    Launch,
 }
 
 struct State {
@@ -91,6 +107,8 @@ struct State {
     attempt_target: Option<String>,
     attempt_generations: HashMap<String, u64>,
     account_revision: u64,
+    selection_revision: u64,
+    renewal_errors: HashMap<String, ErrorCode>,
     statuses: HashMap<String, AccountSessionState>,
     sessions: HashMap<String, Session>,
     avatars: HashMap<String, Vec<u8>>,
@@ -170,6 +188,8 @@ impl AccountService {
             attempt_target: None,
             attempt_generations: HashMap::new(),
             account_revision: 0,
+            selection_revision: 0,
+            renewal_errors: HashMap::new(),
             statuses: HashMap::new(),
             sessions: HashMap::new(),
             avatars: HashMap::new(),
@@ -500,7 +520,11 @@ impl AccountService {
             Ok(()) => {
                 let uuid = account.uuid;
                 let digest = profile.skin.clone();
-                state.sessions.insert(uuid.clone(), Session::new(profile));
+                let revision = state.account_revision;
+                state
+                    .sessions
+                    .insert(uuid.clone(), Session::new(profile, revision));
+                state.renewal_errors.remove(&uuid);
                 tracing::info!("account registered");
                 state
                     .statuses
@@ -660,7 +684,7 @@ impl AccountService {
         self.save(&mut state, &registry).await?;
         self.changed(&mut state);
         self.arm_renewal_timer(&mut state);
-        self.queue_renewal(&mut state, uuid, false)?;
+        self.queue_renewal(&mut state, uuid, RenewalMode::Automatic)?;
         state.view()
     }
 
@@ -677,7 +701,7 @@ impl AccountService {
         {
             self.remove_locked(&mut state, uuid).await?;
         } else {
-            self.queue_renewal(&mut state, uuid, true)?;
+            self.queue_renewal(&mut state, uuid, RenewalMode::Manual)?;
         }
         state.view()
     }
@@ -693,7 +717,7 @@ impl AccountService {
         let mut state = self.0.state.lock().await;
         let uuid = state.registry().ok().and_then(|r| r.active_uuid.clone());
         if let Some(uuid) = uuid {
-            let _ = self.queue_renewal(&mut state, &uuid, false);
+            let _ = self.queue_renewal(&mut state, &uuid, RenewalMode::Automatic);
         }
     }
 
@@ -710,18 +734,23 @@ impl AccountService {
         if state.statuses.get(&uuid) != Some(&AccountSessionState::Ready) {
             return;
         }
-        let expires = session.expires;
+        let expires = session.profile.expires;
         let service = self.clone();
         state.renewal_timer = Some(tokio::spawn(async move {
             tokio::time::sleep_until(expires).await;
             let mut state = service.0.state.lock().await;
             if state.registry().ok().and_then(|r| r.active_uuid.as_deref()) == Some(uuid.as_str()) {
-                let _ = service.queue_renewal(&mut state, &uuid, false);
+                let _ = service.queue_renewal(&mut state, &uuid, RenewalMode::Automatic);
             }
         }));
     }
 
-    fn queue_renewal(&self, state: &mut State, uuid: &str, manual: bool) -> Result<(), ErrorCode> {
+    fn queue_renewal(
+        &self,
+        state: &mut State,
+        uuid: &str,
+        mode: RenewalMode,
+    ) -> Result<(), ErrorCode> {
         let registry = state.registry()?;
         let account = registry
             .accounts
@@ -735,15 +764,24 @@ impl AccountService {
             return Err(ErrorCode::AuthAttemptBusy);
         }
         if state.renewing.contains_key(uuid)
-            || state.sessions.get(uuid).is_some_and(Session::is_valid)
-            || (!manual
-                && state.statuses.get(uuid) == Some(&AccountSessionState::ReauthenticationRequired))
+            || state.sessions.get(uuid).is_some_and(|session| {
+                let expires_within = if mode == RenewalMode::Launch {
+                    REQUEST_TIMEOUT
+                } else {
+                    Duration::ZERO
+                };
+                !session.expires_within(expires_within)
+            })
+            || (mode != RenewalMode::Manual
+                && state
+                    .renewal_errors
+                    .get(uuid)
+                    .is_some_and(|error| is_positive_denial(*error)))
         {
             return Ok(());
         }
         let generation = state.generations.get(uuid).copied().unwrap_or(0);
         state.renewing.insert(uuid.to_owned(), generation);
-        state.sessions.remove(uuid);
         state
             .statuses
             .insert(uuid.to_owned(), AccountSessionState::Checking);
@@ -831,16 +869,31 @@ impl AccountService {
             return;
         }
         let outcome = self.save_renewal(&mut state, &account, result).await;
-        let (status, step) = match &outcome {
-            Ok(_) => (AccountSessionState::Ready, AccountStep::Ready),
-            Err(ErrorCode::ReauthenticationRequired) => (
+        let failure = if let Err(error) = outcome {
+            if error != ErrorCode::NetworkUnavailable
+                || !state.sessions.get(uuid).is_some_and(Session::is_valid)
+            {
+                state.sessions.remove(uuid);
+            }
+            let recorded = state.renewal_errors.entry(uuid.clone()).or_insert(error);
+            if !is_positive_denial(*recorded) || is_positive_denial(error) {
+                *recorded = error;
+            }
+            Some(*recorded)
+        } else {
+            state.renewal_errors.remove(uuid);
+            None
+        };
+        let (status, step) = match failure {
+            None => (AccountSessionState::Ready, AccountStep::Ready),
+            Some(ErrorCode::ReauthenticationRequired) => (
                 AccountSessionState::ReauthenticationRequired,
                 AccountStep::ReauthenticationRequired,
             ),
-            Err(ErrorCode::NetworkUnavailable) => {
+            Some(ErrorCode::NetworkUnavailable) => {
                 (AccountSessionState::Offline, AccountStep::Offline)
             }
-            Err(_) => (AccountSessionState::Unavailable, AccountStep::Unavailable),
+            Some(_) => (AccountSessionState::Unavailable, AccountStep::Unavailable),
         };
         state.statuses.insert(uuid.clone(), status);
         self.progress(&mut state, uuid, AccountOperation::Renewal, step);
@@ -870,9 +923,10 @@ impl AccountService {
             self.save(state, &registry).await?;
         }
         let digest = profile.skin.clone();
-        state
-            .sessions
-            .insert(account.uuid.clone(), Session::new(profile));
+        state.sessions.insert(
+            account.uuid.clone(),
+            Session::new(profile, state.account_revision),
+        );
         tracing::info!("account renewal completed");
         state.avatars.remove(&account.uuid);
         Ok(digest)
@@ -895,6 +949,7 @@ impl AccountService {
                 self.save(state, &registry).await?;
                 *state.generations.entry(uuid.to_owned()).or_default() += 1;
                 state.sessions.remove(uuid);
+                state.renewal_errors.remove(uuid);
                 state.renewing.remove(uuid);
                 self.arm_renewal_timer(state);
                 state.avatars.remove(uuid);
@@ -953,6 +1008,7 @@ impl AccountService {
 
     async fn save(&self, state: &mut State, registry: &Registry) -> Result<(), ErrorCode> {
         let store = self.0.store.clone();
+        let selection_changed = state.registry()?.active_uuid != registry.active_uuid;
         let next = registry.clone();
         state.registry = Ok(tokio::task::spawn_blocking(move || {
             store.save(&next)?;
@@ -960,6 +1016,9 @@ impl AccountService {
         })
         .await
         .map_err(|_| ErrorCode::AccountRegistryUnavailable)??);
+        if selection_changed {
+            state.selection_revision += 1;
+        }
         Ok(())
     }
 }
@@ -1005,12 +1064,14 @@ mod tests {
             username: String::new(),
             skin: None,
             minecraft: SecretString::from("fixture"),
-            expires_in: Duration::from_secs(60),
+            xuid: None,
+            expires: tokio::time::Instant::now() + Duration::from_secs(60),
+            wall_expiry: SystemTime::now() + Duration::from_secs(60),
         };
-        let mut session = Session::new(profile);
+        let mut session = Session::new(profile, 0);
         assert!(session.is_valid());
-        session.wall_expiry = SystemTime::UNIX_EPOCH;
-        assert!(session.expires > tokio::time::Instant::now());
+        session.profile.wall_expiry = SystemTime::UNIX_EPOCH;
+        assert!(session.profile.expires > tokio::time::Instant::now());
         assert!(!session.is_valid());
     }
 }

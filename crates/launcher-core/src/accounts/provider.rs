@@ -26,7 +26,7 @@ use super::store::{RegisteredAccount, canonical_uuid};
 use crate::error::ErrorCode;
 use crate::ipc_types::DeviceInstructions;
 
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const RESPONSE_LIMIT: usize = 512 * 1024;
 
 type OAuthClient =
@@ -44,7 +44,9 @@ pub struct VerifiedProfile {
     pub username: String,
     pub skin: Option<String>,
     pub minecraft: SecretString,
-    pub expires_in: Duration,
+    pub(super) xuid: Option<SecretString>,
+    pub(super) expires: tokio::time::Instant,
+    pub(super) wall_expiry: SystemTime,
 }
 
 impl VerifiedProfile {
@@ -301,36 +303,25 @@ impl Provider {
                 "Properties":{"SandboxId":"RETAIL","UserTokens":[xbox.token.expose_secret()]},
                 "RelyingParty":XBOX_RELYING_PARTY,"TokenType":"JWT"
             })), Stage::Xsts).await?;
-        let user_hash = xsts
+        let xbox_identity = xsts
             .display_claims
             .and_then(|claims| claims.xui.into_iter().next())
             .filter(|claim| !claim.uhs.expose_secret().is_empty())
             .ok_or(ErrorCode::AuthProviderUnavailable)?;
         let minecraft: MinecraftToken = self.json(self.client.post(self.endpoints.login.clone())
-            .json(&json!({"identityToken":format!("XBL3.0 x={};{}",user_hash.uhs.expose_secret(),xsts.token.expose_secret())})), Stage::Login).await?;
-        if minecraft.expires_in == 0
-            || tokio::time::Instant::now()
-                .checked_add(Duration::from_secs(minecraft.expires_in))
-                .is_none()
-        {
-            return Err(ErrorCode::AuthProviderUnavailable);
-        }
+            .json(&json!({"identityToken":format!("XBL3.0 x={};{}",xbox_identity.uhs.expose_secret(),xsts.token.expose_secret())})), Stage::Login).await?;
+        let received = tokio::time::Instant::now();
+        let wall_received = SystemTime::now();
+        let lifetime = Duration::from_secs(minecraft.expires_in);
+        let expires = received
+            .checked_add(lifetime)
+            .filter(|expiry| *expiry > received)
+            .ok_or(ErrorCode::AuthProviderUnavailable)?;
+        let wall_expiry = wall_received
+            .checked_add(lifetime)
+            .ok_or(ErrorCode::AuthProviderUnavailable)?;
         let token = minecraft.access_token.expose_secret();
-        let entitlements: Entitlements = self
-            .json(
-                self.client
-                    .get(self.endpoints.entitlements.clone())
-                    .bearer_auth(token),
-                Stage::Entitlements,
-            )
-            .await?;
-        if !entitlements
-            .items
-            .iter()
-            .any(|item| item.name == "product_minecraft")
-        {
-            return Err(ErrorCode::MinecraftJavaNotOwned);
-        }
+        self.check_entitlement(&minecraft.access_token).await?;
         let profile: Profile = self
             .json(
                 self.client
@@ -349,6 +340,9 @@ impl Provider {
         {
             return Err(ErrorCode::AuthProviderUnavailable);
         }
+        if expires <= tokio::time::Instant::now() || wall_expiry <= SystemTime::now() {
+            return Err(ErrorCode::AuthProviderUnavailable);
+        }
         Ok(VerifiedProfile {
             uuid,
             username: profile.name,
@@ -358,8 +352,40 @@ impl Provider {
                 .find(|skin| skin.state == "ACTIVE")
                 .and_then(|skin| skin_digest(&skin.url)),
             minecraft: minecraft.access_token,
-            expires_in: Duration::from_secs(minecraft.expires_in),
+            xuid: xbox_identity.xuid(),
+            expires,
+            wall_expiry,
         })
+    }
+
+    pub(super) async fn check_entitlement(&self, token: &SecretString) -> Result<(), ErrorCode> {
+        let entitlements: Entitlements = self
+            .json(
+                self.client
+                    .get(self.endpoints.entitlements.clone())
+                    .bearer_auth(token.expose_secret()),
+                Stage::Entitlements,
+            )
+            .await?;
+        if entitlements
+            .items
+            .iter()
+            .any(|item| item.name == "product_minecraft")
+        {
+            Ok(())
+        } else {
+            Err(ErrorCode::MinecraftJavaNotOwned)
+        }
+    }
+
+    pub(super) fn is_loopback_fixture(&self) -> bool {
+        [
+            &self.endpoints.token,
+            &self.endpoints.entitlements,
+            &self.endpoints.profile,
+        ]
+        .into_iter()
+        .all(|endpoint| endpoint.scheme() == "http" && endpoint.host_str() == Some("127.0.0.1"))
     }
 
     async fn json<T: serde::de::DeserializeOwned>(
@@ -372,6 +398,13 @@ impl Provider {
             .await
             .map_err(|error| map_transport(&error))?;
         let status = response.status();
+        if matches!(stage, Stage::Entitlements) && !status.is_success() {
+            return Err(if status == StatusCode::UNAUTHORIZED {
+                ErrorCode::ReauthenticationRequired
+            } else {
+                classify(status, stage, &[])
+            });
+        }
         let body = bounded_body(response, RESPONSE_LIMIT).await?;
         if !status.is_success() {
             return Err(classify(status, stage, &body));
@@ -531,6 +564,18 @@ struct XboxClaims {
 struct XboxUser {
     #[serde(deserialize_with = "deserialize_secret")]
     uhs: SecretString,
+    xid: Option<serde_json::Value>,
+}
+
+impl XboxUser {
+    fn xuid(&self) -> Option<SecretString> {
+        let claim = self.xid.as_ref()?.as_str()?;
+        if claim.len() > 20 || !claim.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let id = claim.parse::<std::num::NonZeroU64>().ok()?;
+        Some(SecretString::from(id.to_string()))
+    }
 }
 #[derive(Deserialize)]
 struct MinecraftToken {

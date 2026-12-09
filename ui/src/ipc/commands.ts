@@ -1,6 +1,14 @@
 import { type InvokeArgs, invoke } from "@tauri-apps/api/core";
 
 import { toLauncherError } from "./errors";
+import type { GameWindowBehavior } from "./generated/GameWindowBehavior";
+import type { InstanceMemoryView } from "./generated/InstanceMemoryView";
+import type { InstanceSelector } from "./generated/InstanceSelector";
+import type { LaunchView } from "./generated/LaunchView";
+import type { PlaySelector } from "./generated/PlaySelector";
+import type { SessionSnapshot } from "./generated/SessionSnapshot";
+import type { ConsolePage } from "./generated/ConsolePage";
+import type { ReportPage } from "./generated/ReportPage";
 import type { CompatibilityMode } from "./generated/CompatibilityMode";
 import type { InstallProgress } from "./generated/InstallProgress";
 import type { ModpackInstanceOptions } from "./generated/ModpackInstanceOptions";
@@ -35,6 +43,8 @@ export const socialLinkOpen = (id: string): Promise<null> => call<null>("social_
 export const settingsGet = (): Promise<SettingsView> => call<SettingsView>("settings_get");
 export const settingsSetMaxMemory = (mib: number): Promise<SettingsView> =>
   call<SettingsView>("settings_set_max_memory", { mib });
+export const settingsSetGameWindowBehavior = (behavior: GameWindowBehavior): Promise<SettingsView> =>
+  call("settings_set_game_window_behavior", { behavior });
 export const dataDirPick = (): Promise<DataDirCandidate | null> => call<DataDirCandidate | null>("data_dir_pick");
 export const dataDirMove = (to: string): Promise<SettingsView> => call<SettingsView>("data_dir_move", { to });
 export const dataDirAdopt = (to: string | null): Promise<SettingsView> => call<SettingsView>("data_dir_adopt", { to });
@@ -109,3 +119,20 @@ export const modpackOpenFolder = (packId?: string | null, retainedId?: string | 
   });
 export const modpackDelete = (packId: string, expectedGeneration: number): Promise<ModpackRetainedFolder> =>
   call("modpack_delete", { packId, expectedGeneration });
+
+export const gameLaunchGet = (packId: string): Promise<LaunchView> =>
+  call("game_launch_get", { packId });
+export const gameLaunchStart = (selection: PlaySelector): Promise<SessionSnapshot> =>
+  call("game_launch_start", { selection });
+export const gameLaunchSetInstanceMemory = (selection: InstanceSelector, maxMemoryMib: number | null): Promise<InstanceMemoryView> =>
+  call("game_launch_set_instance_memory", { selection, maxMemoryMib });
+
+export type LaunchDiagnosticSelector = Pick<SessionSnapshot, "packId" | "dataRootRevision" | "sessionId">;
+
+export const gameLaunchConsole = (
+  selection: LaunchDiagnosticSelector, after: number | null, through: number | null,
+): Promise<ConsolePage> => call("game_launch_console", { ...selection, after, through });
+
+export const gameLaunchReport = (
+  selection: LaunchDiagnosticSelector, cursor: number | null,
+): Promise<ReportPage> => call("game_launch_report", { ...selection, cursor });

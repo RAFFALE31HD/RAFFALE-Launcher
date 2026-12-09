@@ -1,5 +1,7 @@
 import { type UnlistenFn, listen } from "@tauri-apps/api/event";
 
+import type { SessionSnapshot } from "./generated/SessionSnapshot";
+import type { ConsoleChanged } from "./generated/ConsoleChanged";
 import type { ModpackProgress } from "./generated/ModpackProgress";
 import type { InstallProgress } from "./generated/InstallProgress";
 import type { CatalogChanged } from "./generated/CatalogChanged";
@@ -42,3 +44,9 @@ export const onModpackOperationProgress = (handler: (progress: ModpackProgress) 
 
 export const onModpackInstanceChanged = (handler: (change: ModpackProgress) => void): Promise<UnlistenFn> =>
   listen<ModpackProgress>("modpack-instance-changed", ({ payload }) => handler(payload));
+
+export const onGameLaunchChanged = (handler: (snapshot: SessionSnapshot) => void): Promise<UnlistenFn> =>
+  listen<SessionSnapshot>("game-launch-changed", ({ payload }) => handler(payload));
+
+export const onGameLaunchConsoleChanged = (handler: (change: ConsoleChanged) => void): Promise<UnlistenFn> =>
+  listen<ConsoleChanged>("game-launch-console-changed", ({ payload }) => handler(payload));

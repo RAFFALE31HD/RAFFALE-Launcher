@@ -44,6 +44,12 @@
     "allow-modpack-set-optional",
     "allow-modpack-open-folder",
     "allow-modpack-delete",
+    "allow-game-launch-get",
+    "allow-game-launch-start",
+    "allow-game-launch-set-instance-memory",
+    "allow-settings-set-game-window-behavior",
+    "allow-game-launch-console",
+    "allow-game-launch-report",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]
