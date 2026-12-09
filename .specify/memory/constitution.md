@@ -1,3 +1,11 @@
+<!--
+Sync Impact Report
+Version change: 1.0.2 → 2.0.0
+Modified principles: IV (offline launch scope), VIII (authenticated cached sessions).
+Added or removed sections: none.
+Aligned feature: 007 restricted access.
+Deferred follow-up: remove this temporary report before committing the amendment.
+-->
 # RAFFALE Launcher Constitution
 
 ## Product Context
@@ -67,8 +75,12 @@ leaking into the untrusted UI layer.
 - Bounded parallel downloads, resume, retries with exponential backoff, atomic writes (temporary
   file then rename).
 - An interrupted installation is never considered valid; state is recomputed from hashes.
-- The launcher MUST be able to launch an already-installed instance offline when a valid token
-  is cached.
+- The launcher MUST support offline launch of an already-installed public instance with a
+  valid cached authenticated Minecraft session when the release policy in Principle VIII
+  permits it. A public instance MUST have its ineligible restricted files safely deactivated
+  before offline launch. If deactivation cannot be verified, Play MUST be blocked for that
+  instance. A restricted instance MUST receive live authorization for its exact installed
+  release before each launch.
 
 ### V. Testing
 
@@ -100,8 +112,10 @@ leaking into the untrusted UI layer.
 ### VIII. Minecraft / Microsoft Compliance
 
 - Only the project's own client ID is used; never another launcher's.
-- No "cracked" mode nor offline account in release builds. Offline mode is restricted to debug
-  builds (cargo feature `dev-offline`) for development while Mojang approval is pending.
+- Release builds MUST require a genuine authenticated Minecraft account. A still-valid cached
+  authenticated session MAY be used for offline Play under Principle IV only when the project's
+  recorded Mojang approval covers that behavior. Development-only offline accounts are
+  restricted to debug builds using the `dev-offline` Cargo feature.
 - Redistribution rules are respected: third-party mod files are downloaded from their original
   source (Modrinth, CurseForge) and never re-hosted without the author's permission.
 
@@ -151,4 +165,4 @@ consistent and reviewable, while players get a fully French product.
   wording), and update `Last Amended`.
 - Every PR review verifies compliance, including Principle IX for all changed files.
 
-**Version**: 1.0.2 | **Ratified**: 2026-11-25 | **Last Amended**: 2026-11-25
+**Version**: 2.0.0 | **Ratified**: 2026-11-25 | **Last Amended**: 2026-12-08
