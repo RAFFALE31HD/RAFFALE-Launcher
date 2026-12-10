@@ -28,7 +28,7 @@ use super::{
     launch::LaunchHandoff,
     model::hex,
     progress::{InstallPhase, InstallProgress, InstallReadiness, InstallState, InstallView},
-    resolve::{InstallTarget, Recipe, resolve},
+    resolve::{InstallTarget, Recipe, resolve_admitted},
     storage::Storage,
 };
 use super::{
@@ -59,6 +59,7 @@ struct Inner {
 struct Operation {
     token: CancellationToken,
     snapshot: InstallProgress,
+    public: bool,
     last_sample: Instant,
     transferred: u64,
 }
@@ -216,6 +217,7 @@ impl InstallationService {
     }
 
     pub fn get(&self, root: &Path, pack: &RelativePath) -> Result<InstallView, InstallFailure> {
+        validate_public_pack(pack)?;
         let storage = self.storage(root)?;
         let pending = self.read_record(&storage, pack, RecordSlot::Pending)?;
         let ready = self.read_record(&storage, pack, RecordSlot::Ready)?;
@@ -261,6 +263,30 @@ impl InstallationService {
     ) -> Result<PackMutationGuard, InstallFailure> {
         let storage = self.storage(lease.path())?;
         PackMutationGuard::acquire(lease, pack, storage)
+    }
+
+    pub(crate) fn admit_restricted_pack(
+        &self,
+        lease: DataRootLease,
+        instance: &RelativePath,
+    ) -> Result<PackMutationGuard, InstallFailure> {
+        let storage = self.storage(lease.path())?;
+        PackMutationGuard::acquire_restricted(lease, instance, storage)
+    }
+
+    pub(crate) async fn prepare_restricted_game(
+        &self,
+        guard: &PackMutationGuard,
+        target: InstallTarget,
+        cancellation: &CancellationToken,
+    ) -> Result<String, InstallFailure> {
+        if !guard.pack().as_str().contains('/') || &target.instance != guard.pack() {
+            return Err(ErrorCode::InstallTargetChanged.into());
+        }
+        let token = cancellation.child_token();
+        let _cancel_on_drop = token.clone().drop_guard();
+        let (_, task) = self.spawn(guard.retain_for_job(), target, Work::ReuseOrPrepare, token)?;
+        task.await.map_err(|_| ErrorCode::Internal)?
     }
 
     pub fn start(
@@ -428,7 +454,7 @@ impl InstallationService {
         let mut active = self.active();
         let operation = active
             .values_mut()
-            .find(|op| op.snapshot.operation_id == id)
+            .find(|op| op.public && op.snapshot.operation_id == id)
             .ok_or(ErrorCode::InstallOperationUnknown)?;
         if operation.snapshot.state == InstallState::Running {
             operation.token.cancel();
@@ -444,6 +470,7 @@ impl InstallationService {
         root: &Path,
         pack: &RelativePath,
     ) -> Result<LaunchHandoff, InstallFailure> {
+        validate_public_pack(pack)?;
         let storage = self.storage(root)?;
         let record = self
             .read_record(&storage, pack, RecordSlot::Ready)?
@@ -493,6 +520,7 @@ impl InstallationService {
                 bytes_per_second: 0,
                 issue: None,
             },
+            public: !guard.pack().as_str().contains('/'),
             last_sample: Instant::now(),
             transferred: 0,
         };
@@ -563,10 +591,10 @@ impl InstallationService {
                 {
                     record.recipe
                 } else {
-                    self.resolve_target(storage, key, target, token).await?
+                    self.resolve_target(guard, target, token).await?
                 }
             }
-            Work::Prepare => self.resolve_target(storage, key, target, token).await?,
+            Work::Prepare => self.resolve_target(guard, target, token).await?,
             Work::Resume(recipe) | Work::Repair(recipe) => recipe,
             Work::Verify(_) => unreachable!("verification returns before mutation"),
         };
@@ -658,15 +686,14 @@ impl InstallationService {
 
     async fn resolve_target(
         &self,
-        storage: &Storage,
-        key: &PackKey,
+        guard: &PackMutationGuard,
         target: InstallTarget,
         token: &CancellationToken,
     ) -> Result<Recipe, InstallFailure> {
-        self.update(key, |operation| {
+        self.update(guard.key(), |operation| {
             operation.snapshot.phase = InstallPhase::Resolving;
         });
-        resolve(&self.0.downloader, storage, target, token).await
+        resolve_admitted(&self.0.downloader, guard, target, token).await
     }
 
     async fn acquire(
@@ -752,7 +779,9 @@ impl InstallationService {
     fn publish(&self, operation: &mut Operation) {
         operation.snapshot.snapshot_revision =
             operation.snapshot.snapshot_revision.saturating_add(1);
-        let _ = self.0.events.send(operation.snapshot.clone());
+        if operation.public {
+            let _ = self.0.events.send(operation.snapshot.clone());
+        }
     }
 
     fn update(&self, key: &PackKey, edit: impl FnOnce(&mut Operation)) {
@@ -803,7 +832,9 @@ impl InstallationService {
     }
 
     fn validate_recipe(&self, recipe: &Recipe, pack: &RelativePath) -> Result<(), InstallFailure> {
-        let prefix = format!("instances/{pack}/");
+        let directory = super::coordination::instance_directory(pack)
+            .map_err(|_| ErrorCode::InstallMetadataInvalid)?;
+        let prefix = format!("{directory}/");
         let installed: std::collections::BTreeSet<_> = recipe
             .artifacts
             .iter()
@@ -916,23 +947,18 @@ fn record_files_present(storage: &Storage, record: &GameRecord) -> bool {
         .all(|path| storage.path(path).is_ok_and(|absolute| absolute.is_file()))
 }
 
-fn validate_instance(pack: &RelativePath) -> io::Result<()> {
-    if pack.as_str().contains('/') {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "invalid installation instance",
-        ));
-    }
-    Ok(())
+fn validate_public_pack(pack: &RelativePath) -> Result<(), InstallFailure> {
+    crate::modpacks::store::ensure_pack_id(pack.as_str())
+        .map_err(|_| ErrorCode::InstallMetadataInvalid.into())
 }
 
 fn record_path(pack: &RelativePath, slot: RecordSlot) -> io::Result<RelativePath> {
-    validate_instance(pack)?;
+    let directory = super::coordination::instance_directory(pack)?;
     let filename = match slot {
         RecordSlot::Ready => "game-install.json",
         RecordSlot::Pending => "game-install-pending.json",
     };
-    RelativePath::new(&format!("instances/{pack}/{filename}"))
+    RelativePath::new(&format!("{directory}/{filename}"))
 }
 
 fn finalize(
@@ -959,7 +985,9 @@ fn finalize(
         } else {
             match current {
                 Ok(_)
-                    if project.destination.as_str().starts_with("instances/")
+                    if ["instances/", "restricted-instances/"]
+                        .iter()
+                        .any(|prefix| project.destination.as_str().starts_with(prefix))
                         && !owned.iter().any(|entry| entry.path == project.destination) =>
                 {
                     return Err(io::Error::new(

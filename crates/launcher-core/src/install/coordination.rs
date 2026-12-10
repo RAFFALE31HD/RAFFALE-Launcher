@@ -53,6 +53,24 @@ impl PackMutationGuard {
         storage: Storage,
     ) -> Result<Self, InstallFailure> {
         ensure_pack_id(pack.as_str()).map_err(|_| ErrorCode::InstallMetadataInvalid)?;
+        Self::acquire_instance(lease, pack, storage, true)
+    }
+
+    pub(super) fn acquire_restricted(
+        lease: DataRootLease,
+        instance: &RelativePath,
+        storage: Storage,
+    ) -> Result<Self, InstallFailure> {
+        restricted_instance(instance).ok_or(ErrorCode::InstallMetadataInvalid)?;
+        Self::acquire_instance(lease, instance, storage, false)
+    }
+
+    fn acquire_instance(
+        lease: DataRootLease,
+        pack: &RelativePath,
+        storage: Storage,
+        public: bool,
+    ) -> Result<Self, InstallFailure> {
         let key = PackKey::new(&storage, pack);
         if !active_packs().insert(key.clone()) {
             return Err(ErrorCode::InstallBusy.into());
@@ -62,7 +80,12 @@ impl PackMutationGuard {
             storage,
             lease,
         }));
-        if crate::launch::recovery::blocked(guard.root(), pack.as_str()).unwrap_or(true) {
+        let blocked = if public {
+            crate::launch::recovery::blocked(guard.root(), pack.as_str())
+        } else {
+            crate::launch::recovery::blocked_restricted(guard.root(), pack)
+        };
+        if blocked.unwrap_or(true) {
             return Err(ErrorCode::LaunchRecoveryBlocked.into());
         }
         Ok(guard)
@@ -96,11 +119,16 @@ impl PackMutationGuard {
         &self.0.key
     }
 
+    pub(crate) fn lease(&self) -> &DataRootLease {
+        &self.0.lease
+    }
+
     pub(super) fn storage(&self) -> &Storage {
         &self.0.storage
     }
 
     pub(crate) fn inventory(&self) -> Result<Option<Inventory>, InstallFailure> {
+        ensure_pack_id(self.pack().as_str()).map_err(|_| ErrorCode::InstallMetadataInvalid)?;
         read_inventory(self.storage(), self.pack().as_str()).map_err(|error| match error.kind() {
             io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput => {
                 ErrorCode::InstallMetadataInvalid.into()
@@ -123,4 +151,31 @@ impl Drop for Admission {
 
 fn active_packs() -> MutexGuard<'static, BTreeSet<PackKey>> {
     ACTIVE_PACKS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Public selectors remain single IDs. Only private admission takes an account-qualified path.
+pub(crate) fn instance_directory(instance: &RelativePath) -> io::Result<String> {
+    if ensure_pack_id(instance.as_str()).is_ok() {
+        Ok(format!("instances/{instance}"))
+    } else if restricted_instance(instance).is_some() {
+        Ok(instance.to_string())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid installation instance",
+        ))
+    }
+}
+
+fn restricted_instance(instance: &RelativePath) -> Option<()> {
+    let mut components = instance.as_str().split('/');
+    if components.next()? != "restricted-instances" {
+        return None;
+    }
+    let owner = components.next()?;
+    let pack = components.next()?;
+    (components.next().is_none()
+        && crate::modpacks::store::valid_digest(owner, 32)
+        && ensure_pack_id(pack).is_ok())
+    .then_some(())
 }

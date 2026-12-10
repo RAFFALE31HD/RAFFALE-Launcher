@@ -7,6 +7,7 @@ use tokio::{
     process::{Child, Command},
 };
 
+use super::arguments::LaunchCommand;
 use super::console::ConsoleStream;
 
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
@@ -40,6 +41,17 @@ pub(super) fn command(java: &Path, directory: &Path) -> Command {
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     command
+}
+
+pub(super) fn spawn_verified(launch: &LaunchCommand) -> std::io::Result<Child> {
+    command(&launch.executable, &launch.working_directory)
+        .env("TMPDIR", &launch.temporary_directory)
+        .env("TMP", &launch.temporary_directory)
+        .env("TEMP", &launch.temporary_directory)
+        .args(&launch.jvm)
+        .arg(&launch.main_class)
+        .args(&launch.game)
+        .spawn()
 }
 
 pub async fn supervise_child(

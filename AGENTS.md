@@ -48,5 +48,5 @@ cargo run -p pack-cli -- --help    # from feature 10
 ## Environment variables
 - `RAFFALE_MSA_CLIENT_ID`: Azure client ID (overrides the value injected at build time).
 - `RAFFALE_CATALOG_URL`: signed catalog URL (override for tests).
-- `RAFFALE_ACCESS_API_URL`: restricted-access service URL.
+- `RAFFALE_ACCESS_API_URL`: Exact RAFFALE HTTPS origin configured at build time. Runtime overrides are available only in explicitly constructed test fixtures using synthetic credentials.
 - `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: updater signing (CI only).

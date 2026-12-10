@@ -6,7 +6,7 @@ use std::{
 };
 
 use launcher_core::catalog::CatalogSource;
-use minisign::SecretKeyBox;
+use minisign::{SecretKey, SecretKeyBox, SignatureBox};
 
 use crate::error::{Error, Result};
 
@@ -41,6 +41,43 @@ pub fn sign_with_inputs(
     read_env: impl Fn(&str) -> std::result::Result<String, env::VarError>,
     prompt: impl FnOnce() -> io::Result<String>,
 ) -> Result<Vec<u8>> {
+    let key = load_signing_key(key_file, non_interactive, read_env, prompt)?;
+    let signature = sign_bytes(&key, bytes, "RAFFALE catalog")?.to_bytes();
+
+    // specs/010-pack-cli/data-model.md: Catalog baseline and candidate.detached signature when signed.
+    catalog.verify_catalog(bytes, &signature).map_err(|_| {
+        Error::new(
+            "Sign",
+            "Catalog verification failed. Check the candidate and use the signing key that matches the configured catalog public key.",
+        )
+    })?;
+    Ok(signature)
+}
+
+/// Load the existing catalog signing key once for a private publication's signed documents.
+pub fn protected_signer(
+    key_file: Option<&Path>,
+    non_interactive: bool,
+) -> Result<impl Fn(&[u8]) -> Result<String> + use<>> {
+    let key = load_signing_key(
+        key_file,
+        non_interactive,
+        |name| env::var(name),
+        || rpassword::prompt_password("Catalog signing passphrase: "),
+    )?;
+    Ok(
+        move |bytes: &[u8]| {
+            Ok(sign_bytes(&key, bytes, "RAFFALE private publication")?.into_string())
+        },
+    )
+}
+
+fn load_signing_key(
+    key_file: Option<&Path>,
+    non_interactive: bool,
+    read_env: impl Fn(&str) -> std::result::Result<String, env::VarError>,
+    prompt: impl FnOnce() -> io::Result<String>,
+) -> Result<SecretKey> {
     let encrypted = match key_file {
         Some(path) => read_key_file(path)?,
         None => read_env(KEY_ENV)
@@ -72,31 +109,23 @@ pub fn sign_with_inputs(
         })?
     };
 
-    let key = SecretKeyBox::from(encrypted)
+    SecretKeyBox::from(encrypted)
         .into_secret_key(Some(passphrase))
         .map_err(|_| {
             Error::new(
                 "Sign",
                 "Check the encrypted minisign key and its passphrase.",
             )
-        })?;
-    let signature = minisign::sign(None, &key, bytes, Some("RAFFALE catalog"), None)
-        .map_err(|_| {
-            Error::new(
-                "Sign",
-                "Minisign could not create a signature. Retry signing.",
-            )
-        })?
-        .to_bytes();
+        })
+}
 
-    // specs/010-pack-cli/data-model.md: Catalog baseline and candidate.detached signature when signed.
-    catalog.verify_catalog(bytes, &signature).map_err(|_| {
+fn sign_bytes(key: &SecretKey, bytes: &[u8], comment: &'static str) -> Result<SignatureBox> {
+    minisign::sign(None, key, bytes, Some(comment), None).map_err(|_| {
         Error::new(
             "Sign",
-            "Catalog verification failed. Check the candidate and use the signing key that matches the configured catalog public key.",
+            "Minisign could not create a signature. Retry signing.",
         )
-    })?;
-    Ok(signature)
+    })
 }
 
 fn read_key_file(path: &Path) -> Result<String> {

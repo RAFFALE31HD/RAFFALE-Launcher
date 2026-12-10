@@ -16,6 +16,9 @@ use crate::{
 };
 
 pub mod github;
+pub mod protected;
+#[cfg(feature = "s3")]
+pub(crate) mod protected_s3;
 mod receipt;
 #[cfg(feature = "s3")]
 pub mod s3;

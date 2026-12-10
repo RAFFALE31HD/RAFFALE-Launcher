@@ -8,7 +8,12 @@ use std::{
 use launcher_core::catalog::{Archive, FileHashes, ManagedFile, Manifest};
 use serde::Serialize;
 
-use crate::{bundle::sha256, target::Target};
+use crate::{
+    bundle::sha256,
+    error::Result,
+    protected::{ProtectedCandidate, private_error},
+    target::Target,
+};
 
 /// Compare releases decoded and validated by launcher-core as public manifests.
 pub fn compare(before: Option<&Manifest>, after: &Manifest) -> String {
@@ -65,6 +70,99 @@ pub fn review_digest(
         target.identity(),
     );
     sha256(&serde_json::to_vec(&record).expect("review record contains only strings and arrays"))
+}
+
+/// Bind the separately approved private action to both publication candidates.
+pub fn private_review_digest(
+    candidate: &ProtectedCandidate,
+    baseline: Option<&ProtectedCandidate>,
+    public_review: &str,
+) -> Result<String> {
+    if public_review.len() != 64
+        || !public_review
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return Err(private_error(
+            "A valid public approval is required for private review.",
+        ));
+    }
+    candidate.validate_transition(baseline)?;
+    let record = (
+        "pack-cli-private-review-v1",
+        public_review,
+        candidate.target_profile(),
+        baseline.map(ProtectedCandidate::index_digest),
+        candidate.index_digest(),
+        candidate.inventory_keys(),
+    );
+    let bytes = serde_json::to_vec(&record)
+        .map_err(|_| private_error("Could not encode the protected review."))?;
+    Ok(sha256(&bytes))
+}
+
+/// Write review details only into the candidate's private control directory.
+pub fn write_private_review(
+    candidate: &ProtectedCandidate,
+    baseline: Option<&ProtectedCandidate>,
+    public_review: &str,
+) -> Result<()> {
+    let approval = private_review_digest(candidate, baseline, public_review)?;
+    let mut changes = String::new();
+    let before = private_releases(baseline);
+    let after = private_releases(Some(candidate));
+    let selectors: BTreeSet<_> = before.keys().chain(after.keys()).collect();
+    for selector in selectors {
+        let change = match (before.get(selector), after.get(selector)) {
+            (None, Some(_)) => "Added",
+            (Some(_), None) => "Removed",
+            (Some(old), Some(new)) if old != new => "Changed",
+            (Some(_), Some(_)) => "Retained",
+            (None, None) => unreachable!("the selector came from a candidate"),
+        };
+        writeln!(changes, "{change} {selector:?}").unwrap();
+    }
+    if changes.is_empty() {
+        changes.push_str("No protected releases.\n");
+    }
+    candidate
+        .workspace
+        .write("control/private-comparison.txt", changes.as_bytes())?;
+    let review = serde_json::json!({
+        "schemaVersion": 1,
+        "approval": approval,
+        "publicReview": public_review,
+        "targetProfile": candidate.target_profile(),
+        "baselineIndex": baseline.map(ProtectedCandidate::index_digest),
+        "candidateIndex": candidate.index_digest(),
+        "inventory": candidate.inventory_keys(),
+    });
+    let bytes = serde_json::to_vec_pretty(&review)
+        .map_err(|_| private_error("Could not encode the protected review."))?;
+    candidate
+        .workspace
+        .write("control/private-review.json", &bytes)
+}
+
+fn private_releases(
+    candidate: Option<&ProtectedCandidate>,
+) -> BTreeMap<(access_contract::TargetKind, &str, &str, Option<&str>), serde_json::Value> {
+    candidate
+        .into_iter()
+        .flat_map(|value| &value.index().releases)
+        .map(|entry| {
+            (
+                (
+                    entry.kind,
+                    entry.pack_id.as_str(),
+                    entry.version.as_str(),
+                    entry.public_manifest_digest.as_deref(),
+                ),
+                serde_json::to_value(entry)
+                    .expect("private release records contain only JSON fields"),
+            )
+        })
+        .collect()
 }
 
 fn runtime_changes(output: &mut String, before: Option<&Manifest>, after: &Manifest) {

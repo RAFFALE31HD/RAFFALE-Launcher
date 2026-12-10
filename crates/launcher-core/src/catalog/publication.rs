@@ -91,30 +91,7 @@ pub(super) fn check_version(
     }
 }
 
-pub(super) use crate::fsutil::windows_device;
-
-pub fn valid_pack_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && !windows_device(id)
-        && id.split('-').all(|part| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-        })
-}
-
-pub fn valid_version(version: &str) -> bool {
-    version.len() <= 64
-        && version
-            .bytes()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphanumeric())
-        && version
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
-}
+pub use access_contract::{valid_pack_id, valid_version};
 
 pub(super) fn valid_hash(value: &str, length: usize) -> bool {
     value.len() == length

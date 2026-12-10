@@ -230,3 +230,23 @@ async fn check_object(reference: &Reference, limit: usize, transfer: &Transfer) 
     }
     Ok(())
 }
+
+pub(crate) fn verify_private_object(
+    workspace: &crate::workspace::Workspace,
+    key: &str,
+    size: u64,
+    hash: &str,
+) -> Result<()> {
+    let failure = || {
+        crate::protected::private_error(
+            "Private object does not match its immutable size and digest.",
+        )
+    };
+    let source = open_input(&workspace.path(key)?)?;
+    let (observed_size, observed_hash) =
+        crate::resolve::inspect(source, std::io::sink(), size).map_err(|_| failure())?;
+    if observed_size != size || observed_hash != hash {
+        return Err(failure());
+    }
+    Ok(())
+}

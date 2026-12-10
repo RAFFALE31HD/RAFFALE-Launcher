@@ -15,6 +15,7 @@ use crate::{
 };
 
 const DIRECTORY: &str = "launch-recovery";
+const RESTRICTED_DIRECTORY: &str = "restricted-launch-recovery";
 const RECORD_LIMIT: u64 = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,8 +84,16 @@ impl RecoveryRecord {
     }
 
     pub fn save(&self, root: &Path) -> io::Result<()> {
+        self.save_in(root, DIRECTORY)
+    }
+
+    pub(crate) fn save_restricted(&self, root: &Path) -> io::Result<()> {
+        self.save_in(root, RESTRICTED_DIRECTORY)
+    }
+
+    fn save_in(&self, root: &Path, directory: &str) -> io::Result<()> {
         self.validate(&self.pack_id)?;
-        let path = Storage::new(root)?.prepare(&record_path(&self.pack_id)?)?;
+        let path = Storage::new(root)?.prepare(&record_path_in(directory, &self.pack_id)?)?;
         fsutil::write_atomic(&path, &serde_json::to_vec(self)?)?;
         #[cfg(unix)]
         {
@@ -116,9 +125,9 @@ fn valid_marker(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
 }
 
-fn record_path(pack_id: &str) -> io::Result<RelativePath> {
+fn record_path_in(directory: &str, pack_id: &str) -> io::Result<RelativePath> {
     ensure_pack_id(pack_id)?;
-    RelativePath::new(&format!("{DIRECTORY}/{pack_id}.json"))
+    RelativePath::new(&format!("{directory}/{pack_id}.json"))
 }
 
 fn invalid() -> io::Error {
@@ -129,7 +138,15 @@ fn invalid() -> io::Error {
 }
 
 pub(crate) fn clear(root: &Path, pack_id: &str) -> io::Result<()> {
-    let path = Storage::new(root)?.path(&record_path(pack_id)?)?;
+    clear_in(root, pack_id, DIRECTORY)
+}
+
+pub(crate) fn clear_restricted(root: &Path, pack_id: &str) -> io::Result<()> {
+    clear_in(root, pack_id, RESTRICTED_DIRECTORY)
+}
+
+fn clear_in(root: &Path, pack_id: &str, directory: &str) -> io::Result<()> {
+    let path = Storage::new(root)?.path(&record_path_in(directory, pack_id)?)?;
     match fs::remove_file(&path) {
         Ok(()) => {
             #[cfg(unix)]
@@ -147,7 +164,11 @@ fn sync_directory(path: &Path) -> io::Result<()> {
 }
 
 fn load(root: &Path, pack_id: &str) -> io::Result<Option<RecoveryRecord>> {
-    let path = Storage::new(root)?.path(&record_path(pack_id)?)?;
+    load_in(root, pack_id, DIRECTORY)
+}
+
+fn load_in(root: &Path, pack_id: &str, directory: &str) -> io::Result<Option<RecoveryRecord>> {
+    let path = Storage::new(root)?.path(&record_path_in(directory, pack_id)?)?;
     let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -171,7 +192,19 @@ pub(crate) fn session_id(root: &Path, pack_id: &str) -> Option<String> {
 }
 
 pub(crate) fn blocked(root: &Path, pack_id: &str) -> io::Result<bool> {
-    let Some(record) = load(root, pack_id)? else {
+    blocked_in(root, pack_id, DIRECTORY)
+}
+
+pub(crate) fn blocked_restricted(root: &Path, instance: &RelativePath) -> io::Result<bool> {
+    blocked_in(root, &restricted_key(instance), RESTRICTED_DIRECTORY)
+}
+
+pub(crate) fn restricted_key(instance: &RelativePath) -> String {
+    crate::modpacks::release::digest(instance.as_str().as_bytes())
+}
+
+fn blocked_in(root: &Path, pack_id: &str, directory: &str) -> io::Result<bool> {
+    let Some(record) = load_in(root, pack_id, directory)? else {
         return Ok(false);
     };
     let boot = boot_id();
@@ -180,14 +213,18 @@ pub(crate) fn blocked(root: &Path, pack_id: &str) -> io::Result<bool> {
         Phase::Spawned(identity) => observe(identity.pid),
     };
     if record.can_clear(boot.as_deref(), observed) {
-        clear(root, pack_id)?;
+        clear_in(root, pack_id, directory)?;
         return Ok(false);
     }
     Ok(true)
 }
 
 pub(crate) fn any_blocked(root: &Path) -> io::Result<bool> {
-    let probe = Storage::new(root)?.path(&record_path("directory-probe")?)?;
+    Ok(any_blocked_in(root, DIRECTORY)? || any_blocked_in(root, RESTRICTED_DIRECTORY)?)
+}
+
+fn any_blocked_in(root: &Path, namespace: &str) -> io::Result<bool> {
+    let probe = Storage::new(root)?.path(&record_path_in(namespace, "directory-probe")?)?;
     let directory = probe.parent().ok_or_else(invalid)?;
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
@@ -198,7 +235,7 @@ pub(crate) fn any_blocked(root: &Path) -> io::Result<bool> {
         let entry = entry?;
         let name = entry.file_name();
         if let Some(pack_id) = name.to_str().and_then(|name| name.strip_suffix(".json"))
-            && blocked(root, pack_id)?
+            && blocked_in(root, pack_id, namespace)?
         {
             return Ok(true);
         }

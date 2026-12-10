@@ -14,3 +14,15 @@
 - Before restricted Play, request a live decision for the installed pack ID, version and signed manifest digest. When a newer release is available, keep Play bound to the installed variant and make the update a separate action. An exact formerly authorized binding denied by the service uses the owner's revocation recovery path. An outage blocks restricted Play with a retry action. Scope the final check to account, root, installed generation and accepted decision revision.
 - Before public Play, verify that every ineligible protected file is inactive. During an outage or offline, apply that check before using the existing public cached-session policy under Principles IV and VIII. Block Play for the affected instance if safe deactivation cannot be verified. Preserve world data and unrelated files.
 - Only the formerly entitled account sees a revoked indicator and its local recovery actions. Unrelated accounts see no restricted row. Temporary failure offers a French retry action and leaves data intact. Add stable English mapping and regenerate bindings. Capture no protected console data in another account's projection.
+
+## Desktop error codes
+
+| Code | Meaning |
+| --- | --- |
+| `access_origin_invalid` | The configured access origin or object grant failed origin validation. |
+| `access_session_required` | A fresh service session is required. |
+| `access_proof_invalid` | The account proof was rejected or expired. |
+| `access_resource_unavailable` | The protected selector is unknown or denied. |
+| `access_view_changed` | The captured account, root, publication, or decision is stale. |
+| `access_rate_limited` | Access requests are temporarily limited. |
+| `access_service_unavailable` | Access could not be verified. Retry without treating the result as revocation. |

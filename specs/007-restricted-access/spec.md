@@ -20,6 +20,7 @@ A signed-in player sees and installs the modpacks granted to their active Minecr
 1. **Given** a public pack and a staff-only pack are published, **When** an authorized staff player refreshes, **Then** both packs appear and the staff player can obtain the staff pack's release and install it.
 2. **Given** the same publication, **When** a guest or non-member browses the catalog or requests an unauthorized pack by a known identifier, **Then** the restricted pack's identity, existence and contents are concealed. The denial is indistinguishable from a request for an unknown restricted pack.
 3. **Given** a member installed a restricted pack, **When** the member presses Play, **Then** the launcher checks the active account's permission before starting it and continues through the existing launch flow if granted.
+4. **Given** restricted access is enabled and the player is on a page other than Modpacks, **When** the active account completes online Microsoft/Minecraft sign-in, **Then** the launcher starts the RAFFALE session exchange in the background. If the access service is unavailable, sign-in still succeeds and public features remain available. If the active account changes before the response arrives, the launcher discards that response.
 
 ---
 
@@ -58,7 +59,7 @@ The RAFFALE team grants or removes access by Minecraft profile identity. Players
 
 - Membership in multiple granting groups confers access if any one group still grants it.
 - A guest or another account on the same device receives no restricted discovery details from the previous account's cached data or local instance list.
-- An invalid, expired or replayed identity proof grants no session. Expired delivery permission cannot be renewed without checking current access.
+- An invalid or expired Minecraft credential, or a profile UUID mismatch, grants no session. Expired delivery permission cannot be renewed without checking current access.
 - Switching accounts or recording revocation during an operation stops protected activation. An already-running game may finish, and the launcher cannot recover bytes previously delivered to a member.
 - If a protected file cannot be deactivated safely, the launcher blocks Play for the affected instance and preserves player files.
 - A newer advertised release leaves the installed restricted release playable while that exact release remains authorized. Withdrawal blocks Play and preserves local recovery for the previously entitled account.
@@ -69,7 +70,7 @@ The RAFFALE team grants or removes access by Minecraft profile identity. Players
 ### Functional Requirements
 
 - **FR-001**: The team MUST be able to grant and revoke group membership by stable Minecraft profile identity (UUID) without publishing a launcher update. A player MUST be able to prove control of their existing Minecraft account without creating a separate account.
-- **FR-002**: Restricted discovery and delivery MUST be authorized by a service. It MUST bind access to the verified active Minecraft identity and check that identity's current group entitlement before granting protected access. Microsoft, Xbox and Minecraft credentials MUST remain within their existing trusted authentication flows.
+- **FR-002**: Restricted discovery and delivery MUST be authorized by a service. After sign-in, the launcher MUST exchange the Minecraft access token with the configured RAFFALE backend over HTTPS. The backend MUST derive the UUID from the authenticated Minecraft profile and match it to the expected active UUID before issuing a RAFFALE session. The Minecraft access token MUST remain transient and excluded from storage, logging and IPC. Microsoft and Xbox credentials MUST stay in the desktop authentication flow. The service MUST check the verified UUID's current group entitlement on every protected request.
 - **FR-003**: Public publications MUST contain zero restricted pack entries or restricted file details, including names, paths, hashes, group identities and download locations. A public release may indicate that additional eligible content can exist without identifying it.
 - **FR-004**: The launcher MUST present authorized restricted packs alongside public packs. Guests, non-members and unrelated accounts MUST receive no restricted pack details through discovery, direct lookup, cached views or local projections.
 - **FR-005**: A public pack MUST install and update for guests and non-members using its public files. Eligible restricted files MUST be presented and delivered only to the authorized active account. A denied optional supplement MUST NOT cause an otherwise valid public installation to fail.
@@ -101,7 +102,7 @@ The RAFFALE team grants or removes access by Minecraft profile identity. Players
 
 ## Assumptions
 
-- Feature [002](../002-microsoft-account-auth/spec.md) supplies the active Minecraft account and its verified profile. Its recorded Mojang allowlisting covers that application ID. The plan must verify which identity proof is permitted for this separate use before adopting it. [Feature 002 validation](../002-microsoft-account-auth/validation.md)
+- Feature [002](../002-microsoft-account-auth/spec.md) supplies the active Minecraft account and its verified profile. Its recorded Mojang allowlisting covers that application ID. Record whether the approval covers the backend's authenticated profile lookup before enabling live proof. [Feature 002 validation](../002-microsoft-account-auth/validation.md)
 - Features [003](../003-catalog-manifests/spec.md), [005](../005-modpack-installation/spec.md) and [006](../006-game-launch/spec.md) supply verified publications, managed file preservation and the launch flow. Principles IV and VIII of the [constitution](../../.specify/memory/constitution.md) govern cached authenticated Play for public instances and require live authorization for restricted instances.
 - The initial membership workflow is team-operated. Self-service enrollment and a player-facing group editor are out of scope.
 - A temporary delivery grant is delegated access. If it is shared, it can remain usable within its scope until expiry. The expiry limit bounds that exposure. A known storage address without such a grant confers no rights.

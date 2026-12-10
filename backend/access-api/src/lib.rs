@@ -1,0 +1,14 @@
+//! Restricted-access service.
+pub mod authorization;
+pub mod catalog;
+pub mod delivery;
+#[cfg(feature = "aws")]
+pub mod dynamodb;
+pub mod http;
+pub mod membership;
+pub mod proof;
+pub mod rate_limit;
+pub mod session;
+#[cfg(feature = "aws")]
+pub mod storage;
+pub mod store;

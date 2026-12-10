@@ -113,6 +113,28 @@ fn relative(path: &str) -> RelativePath {
     RelativePath::new(path).unwrap()
 }
 
+#[test]
+fn restricted_launch_arguments_keep_game_files_in_the_account_namespace() {
+    let platform = platform(OperatingSystem::Linux, Architecture::X64);
+    let mut fixture = Fixture::new("1.12.2", &platform, None);
+    let path = "restricted-instances/0123456789abcdef0123456789abcdef/fixture";
+    let native = format!("{path}/game-natives/extracted");
+    fs::create_dir_all(fixture.root.path().join(&native)).unwrap();
+    if !fixture.handoff.native_directories.is_empty() {
+        fixture.handoff.native_directories = vec![relative(&native)];
+    }
+    let command = build(fixture.input(&relative(path)));
+    assert_eq!(
+        command.working_directory,
+        fixture.root.path().canonicalize().unwrap().join(path)
+    );
+    assert!(
+        command
+            .temporary_directory
+            .ends_with(format!("install-work/launch/{path}/tmp"))
+    );
+}
+
 fn platform(os: OperatingSystem, execution: Architecture) -> Platform {
     Platform::new(os, execution, execution, "10.0.22631".into())
 }

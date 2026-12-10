@@ -1,3 +1,5 @@
+pub use crate::protected::build_protected;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,

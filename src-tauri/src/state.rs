@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use launcher_core::access::desktop::RestrictedDesktop;
 use launcher_core::accounts::AccountService;
 use launcher_core::catalog::CatalogService;
 use launcher_core::error::{ErrorCode, IpcError};
@@ -21,6 +22,7 @@ pub struct AppState {
     pub accounts: Result<AccountService, ErrorCode>,
     pub settings: Arc<SettingsService>,
     pub catalog: CatalogService,
+    pub restricted: Option<RestrictedDesktop>,
     pub installation: Result<InstallationService, IpcError>,
     pub modpacks: Result<ModpackService, IpcError>,
     pub launch: Result<LaunchService, IpcError>,
@@ -61,6 +63,8 @@ impl AppState {
             accounts,
             settings,
             catalog,
+            // T040/T041 qualify the live proof adapter before enabling this service.
+            restricted: None,
             installation,
             modpacks,
             launch,

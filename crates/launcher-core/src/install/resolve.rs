@@ -92,7 +92,20 @@ pub async fn resolve(
     target: InstallTarget,
     cancel: &CancellationToken,
 ) -> Result<Recipe, InstallFailure> {
+    crate::modpacks::store::ensure_pack_id(target.instance.as_str()).map_err(metadata)?;
     resolve_for(downloader, storage, target, cancel, false).await
+}
+
+pub(super) async fn resolve_admitted(
+    downloader: &Downloader,
+    guard: &super::coordination::PackMutationGuard,
+    target: InstallTarget,
+    cancel: &CancellationToken,
+) -> Result<Recipe, InstallFailure> {
+    if &target.instance != guard.pack() {
+        return Err(ErrorCode::InstallTargetChanged.into());
+    }
+    resolve_for(downloader, guard.storage(), target, cancel, false).await
 }
 
 #[cfg(debug_assertions)]
@@ -115,9 +128,7 @@ async fn resolve_for(
     cancel: &CancellationToken,
     reference_only: bool,
 ) -> Result<Recipe, InstallFailure> {
-    if target.instance.as_str().contains('/') {
-        return Err(ErrorCode::InstallMetadataInvalid.into());
-    }
+    super::coordination::instance_directory(&target.instance).map_err(metadata)?;
     let index = discovery(
         downloader,
         ArtifactRole::MinecraftMetadata,
@@ -565,6 +576,7 @@ fn build_recipe(
     let mut executables = Vec::new();
     let mut natives = Vec::new();
 
+    let directory = super::coordination::instance_directory(&target.instance)?;
     projects.extend(runtime_projections(&runtime)?);
     for entry in runtime.files {
         if entry.executable {
@@ -587,8 +599,8 @@ fn build_recipe(
             projects.push(Projection {
                 source: entry.artifact.destination.clone(),
                 destination: RelativePath::new(&format!(
-                    "instances/{}/resources/{}",
-                    target.instance, entry.logical_name
+                    "{directory}/resources/{}",
+                    entry.logical_name
                 ))?,
                 executable: false,
             });
@@ -597,8 +609,7 @@ fn build_recipe(
     }
     for (index, NativeArchive { artifact, excludes }) in game.natives.into_iter().enumerate() {
         let output = RelativePath::new(&format!(
-            "instances/{}/game-natives/{}/{}/{}",
-            target.instance,
+            "{directory}/game-natives/{}/{}/{}",
             target.minecraft,
             target.platform.execution.id(),
             index,

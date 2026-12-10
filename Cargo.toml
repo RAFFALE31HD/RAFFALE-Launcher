@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/launcher-core", "crates/pack-cli", "src-tauri"]
+members = ["crates/access-contract", "crates/launcher-core", "crates/pack-cli", "src-tauri"]
+exclude = ["backend/access-api"]
 
 [workspace.package]
 edition = "2024"
@@ -10,6 +11,7 @@ publish = false
 
 # Versions resolved from crates.io on 2026-11-25 (specs/001-app-foundation/research.md).
 [workspace.dependencies]
+access-contract = { path = "crates/access-contract" }
 launcher-core = { path = "crates/launcher-core" }
 
 # Shell (R1, R13)

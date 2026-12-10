@@ -1,5 +1,12 @@
 //! Shared operation state for modpack installation and maintenance.
 
+#[path = "protected.rs"]
+mod protected;
+pub use protected::{ProtectedInstallation, RestrictedInstalledReceipt};
+#[path = "supplement.rs"]
+mod supplement;
+pub use supplement::SupplementAccess;
+
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -321,6 +328,7 @@ impl ModpackService {
         self.launch(
             lease,
             pack_id,
+            None,
             Selection::Latest {
                 version: version.to_owned(),
                 revision,
@@ -342,6 +350,7 @@ impl ModpackService {
         self.launch(
             lease,
             pack_id,
+            None,
             Selection::Latest {
                 version: version.to_owned(),
                 revision,
@@ -357,7 +366,7 @@ impl ModpackService {
         lease: DataRootLease,
         pack_id: &str,
     ) -> Result<ModpackProgress, ModpackError> {
-        self.launch(lease, pack_id, Selection::Pending).await
+        self.launch(lease, pack_id, None, Selection::Pending).await
     }
 
     pub async fn repair(
@@ -365,7 +374,7 @@ impl ModpackService {
         lease: DataRootLease,
         pack_id: &str,
     ) -> Result<ModpackProgress, ModpackError> {
-        self.launch(lease, pack_id, Selection::Installed { choice: None })
+        self.launch(lease, pack_id, None, Selection::Installed { choice: None })
             .await
     }
 
@@ -380,6 +389,7 @@ impl ModpackService {
         self.launch(
             lease,
             pack_id,
+            None,
             Selection::Installed {
                 choice: Some((generation, option_id.to_owned(), enabled)),
             },
@@ -387,10 +397,126 @@ impl ModpackService {
         .await
     }
 
+    /// Apply the public release and its eligible supplement under the same pack admission.
+    pub async fn install_with_supplement(
+        &self,
+        lease: DataRootLease,
+        pack_id: &str,
+        version: &str,
+        revision: u64,
+        compatibility: CompatibilityMode,
+        access: SupplementAccess,
+    ) -> Result<ModpackProgress, ModpackError> {
+        self.launch(
+            lease,
+            pack_id,
+            Some(access),
+            Selection::Latest {
+                version: version.to_owned(),
+                revision,
+                compatibility,
+                intent: JournalIntent::Install,
+            },
+        )
+        .await
+    }
+
+    pub async fn update_with_supplement(
+        &self,
+        lease: DataRootLease,
+        pack_id: &str,
+        version: &str,
+        revision: u64,
+        compatibility: CompatibilityMode,
+        access: SupplementAccess,
+    ) -> Result<ModpackProgress, ModpackError> {
+        self.launch(
+            lease,
+            pack_id,
+            Some(access),
+            Selection::Latest {
+                version: version.to_owned(),
+                revision,
+                compatibility,
+                intent: JournalIntent::Update,
+            },
+        )
+        .await
+    }
+
+    pub async fn repair_with_supplement(
+        &self,
+        lease: DataRootLease,
+        pack_id: &str,
+        access: SupplementAccess,
+    ) -> Result<ModpackProgress, ModpackError> {
+        self.launch(
+            lease,
+            pack_id,
+            Some(access),
+            Selection::Installed { choice: None },
+        )
+        .await
+    }
+
+    pub async fn resume_with_supplement(
+        &self,
+        lease: DataRootLease,
+        pack_id: &str,
+        access: SupplementAccess,
+    ) -> Result<ModpackProgress, ModpackError> {
+        self.launch(lease, pack_id, Some(access), Selection::Pending)
+            .await
+    }
+
+    /// Apply a protected selector without projecting private operation state on public events.
+    pub async fn set_supplement_optional(
+        &self,
+        lease: DataRootLease,
+        pack_id: &str,
+        generation: u64,
+        option_id: &str,
+        enabled: bool,
+        access: SupplementAccess,
+    ) -> Result<(), ModpackError> {
+        let guard = self.admit(lease, pack_id)?;
+        let storage = Storage::new(guard.root())?;
+        let inventory = guard
+            .inventory()?
+            .filter(|inventory| {
+                inventory.status == InventoryStatus::Complete && inventory.generation == generation
+            })
+            .ok_or(ErrorCode::InstallTargetChanged)?;
+        if options::option_path(&inventory, option_id).is_ok() {
+            return Err(ErrorCode::CatalogOptionInvalid.into());
+        }
+        if remove::is_removing(&storage, pack_id)?
+            || read_journal(&storage, pack_id, recovery::validate_action)?.is_some()
+        {
+            return Err(ErrorCode::InstallBusy.into());
+        }
+        let release = self
+            .launch_release(guard.root(), &inventory)
+            .await
+            .map_err(|error| error.code)?;
+        access
+            .apply(
+                &guard,
+                &storage,
+                &self.0.catalog,
+                &release,
+                &CancellationToken::new(),
+                Some((option_id, enabled)),
+            )
+            .await
+            .map_err(|error| error.code.into())
+    }
+
     async fn launch(
         &self,
         lease: DataRootLease,
         pack_id: &str,
+        access: Option<SupplementAccess>,
         selection: Selection,
     ) -> Result<ModpackProgress, ModpackError> {
         let guard = self.admit(lease, pack_id)?;
@@ -403,7 +529,7 @@ impl ModpackService {
         request.journal.operation_id = work.id;
         let service = self.clone();
         tokio::spawn(async move {
-            let result = service.run(guard, &storage, &work, request).await;
+            let result = service.run(guard, &storage, &work, request, access).await;
             service.0.catalog.invalidate_local_projection().await;
             service.finish(&work, result);
         });
@@ -435,6 +561,16 @@ impl ModpackService {
     }
 
     pub async fn verify_launch(
+        &self,
+        guard: &PackMutationGuard,
+        generation: u64,
+    ) -> Result<VerifiedSelection, LaunchError> {
+        let verified = self.verify_public_selection(guard, generation).await?;
+        Self::reconcile_public_launch(guard, generation, &verified.release, None)?;
+        Ok(verified)
+    }
+
+    pub(crate) async fn verify_public_selection(
         &self,
         guard: &PackMutationGuard,
         generation: u64,
@@ -496,6 +632,40 @@ impl ModpackService {
             handoff,
             metadata,
         })
+    }
+
+    /// Check loader-visible protected placements before releasing a spawn callback.
+    pub(crate) fn reconcile_public_launch(
+        guard: &PackMutationGuard,
+        generation: u64,
+        release: &VerifiedRelease,
+        eligible: Option<&crate::access::catalog::VerifiedSupplement>,
+    ) -> Result<(), LaunchError> {
+        let inventory = guard
+            .inventory()
+            .map_err(|error| error.code)?
+            .filter(|inventory| {
+                selection::installed(inventory) && inventory.generation == generation
+            })
+            .ok_or(ErrorCode::LaunchSelectionStale)?;
+        let storage = Storage::new(guard.root()).map_err(|_| ErrorCode::InstallDataUnavailable)?;
+        let desired = super::snapshot::normalize_with_jar_policy(
+            release.manifest(),
+            &inventory.optional_choices,
+            executor::jar_disable_policy(release),
+        )
+        .map_err(|_| ErrorCode::InstallMetadataInvalid)?;
+        let eligible = eligible
+            .filter(|value| supplement::matches_release(value.binding(), release))
+            .map(|value| (value.scope().owner(), value.binding(), generation));
+        supplement::reconcile(
+            &storage,
+            &inventory.pack_id,
+            Some(&inventory),
+            Some(&desired),
+            eligible,
+        )
+        .map_err(|error| error.code.into())
     }
 
     pub(crate) async fn launch_release(
@@ -781,6 +951,34 @@ impl ModpackService {
         .map_err(|_| ErrorCode::Internal)?
     }
 
+    pub async fn supplement_options(
+        &self,
+        lease: &DataRootLease,
+        pack_id: &str,
+        access: &SupplementAccess,
+    ) -> Result<ModpackInstanceOptions, ModpackError> {
+        let storage = Storage::new(lease.path())?;
+        let inventory =
+            read_inventory(&storage, pack_id)?.ok_or(ErrorCode::InstallTargetUnavailable)?;
+        let mut view = ModpackInstanceOptions {
+            pack_id: inventory.pack_id.clone(),
+            generation: inventory.generation,
+            items: Vec::new(),
+        };
+        if inventory.status != InventoryStatus::Complete {
+            return Ok(view);
+        }
+        let release = self
+            .launch_release(lease.path(), &inventory)
+            .await
+            .map_err(|error| error.code)?;
+        let supplemental = access.options(lease, &storage, &release).await?;
+        if read_inventory(&storage, pack_id)?.as_ref() == Some(&inventory) {
+            view.items = supplemental;
+        }
+        Ok(view)
+    }
+
     pub fn open_folder(
         &self,
         root: &Path,
@@ -797,7 +995,14 @@ impl ModpackService {
         generation: u64,
     ) -> Result<ModpackRetainedFolder, ModpackError> {
         let guard = self.admit(lease, pack_id)?;
-        let result = remove::remove(&Storage::new(guard.root())?, pack_id, generation);
+        let storage = Storage::new(guard.root())?;
+        if let Some(inventory) = guard
+            .inventory()?
+            .filter(|inventory| inventory.generation == generation)
+        {
+            supplement::reconcile(&storage, pack_id, Some(&inventory), None, None)?;
+        }
+        let result = remove::remove(&storage, pack_id, generation);
         if result.is_ok() {
             let mut operations = self.operations();
             if operations

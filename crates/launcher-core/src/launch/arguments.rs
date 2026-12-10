@@ -15,6 +15,7 @@ use crate::{
     error::ErrorCode,
     install::{
         archive::RelativePath,
+        coordination::instance_directory,
         launch::{LaunchHandoff, expand_with},
         mojang::LaunchMetadata,
         storage::Storage,
@@ -83,7 +84,7 @@ pub fn build_command(input: LaunchInput<'_>) -> Result<LaunchCommand, LaunchErro
         identity,
         server,
     } = input;
-    if instance.as_str().contains('/') || max_memory_mib == 0 || handoff.classpath.is_empty() {
+    if max_memory_mib == 0 || handoff.classpath.is_empty() {
         return Err(configuration());
     }
     if handoff.minecraft != metadata.version {
@@ -99,7 +100,7 @@ pub fn build_command(input: LaunchInput<'_>) -> Result<LaunchCommand, LaunchErro
     let (jvm_template, game_template) = launch_templates(handoff, metadata, multiplayer)?;
 
     let storage = Storage::new(data_root).map_err(|_| integrity())?;
-    let instance_path = format!("instances/{instance}");
+    let instance_path = instance_directory(instance).map_err(|_| configuration())?;
     let executable = installed_path(&storage, &handoff.java, Path::is_file)?;
     let working_directory = installed_directory(&storage, &relative(&instance_path)?)?;
     let classpath = handoff

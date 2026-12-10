@@ -356,6 +356,36 @@ pub(super) fn layout(
     Ok(observed)
 }
 
+/// Reserve public logical and physical destinations before touching protected placements.
+pub(super) fn check_protected_paths<'a>(
+    pack_id: &str,
+    baseline: &Baseline,
+    desired: Option<&Desired>,
+    protected: impl IntoIterator<Item = &'a Destination>,
+) -> Result<(), PlanError> {
+    let mut claims = PathClaims::default();
+    for entry in &baseline.entries {
+        claims.add(&entry.destination, pack_id)?;
+    }
+    if let Some(desired) = desired {
+        for file in desired.files.values() {
+            claims.add(&file.destination, pack_id)?;
+        }
+    }
+    for destination in protected {
+        let logical = destination.logical_path();
+        let owner = format!("protected:{logical}");
+        let active =
+            placement_path(pack_id, logical, Placement::Active).map_err(|_| invalid(logical))?;
+        let placed = destination
+            .relative_path(pack_id)
+            .map_err(|_| invalid(logical))?;
+        claims.claim(&active, &owner)?;
+        claims.claim(&placed, &owner)?;
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct PathClaims {
     physical: BTreeMap<String, String>,
@@ -450,13 +480,33 @@ fn inspect(
     directories: &mut DirectoryIndex,
 ) -> Result<PriorState, SnapshotError> {
     let relative = destination.relative_path(pack_id)?;
+    inspect_relative(storage, &relative, destination.logical_path(), directories)
+}
+
+pub(super) fn observe_relative(
+    storage: &Storage,
+    relative: &RelativePath,
+) -> Result<PriorState, SnapshotError> {
+    inspect_relative(
+        storage,
+        relative,
+        relative.as_str(),
+        &mut DirectoryIndex::default(),
+    )
+}
+
+fn inspect_relative(
+    storage: &Storage,
+    relative: &RelativePath,
+    logical: &str,
+    directories: &mut DirectoryIndex,
+) -> Result<PriorState, SnapshotError> {
     require_directory(&fs::symlink_metadata(storage.root())?)?;
-    let path = storage.path(&relative)?;
-    let spelling_exists =
-        directories.check(storage.root(), &relative, destination.logical_path())?;
+    let path = storage.path(relative)?;
+    let spelling_exists = directories.check(storage.root(), relative, logical)?;
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) if spelling_exists => metadata,
-        Ok(_) => return Err(conflict(destination.logical_path()).into()),
+        Ok(_) => return Err(conflict(logical).into()),
         Err(error) if error.kind() == io::ErrorKind::NotFound && !spelling_exists => {
             return Ok(PriorState::Absent);
         }
@@ -464,9 +514,9 @@ fn inspect(
     };
     require_regular_file(&metadata)?;
     let file = File::open(&path)?;
-    verify_open_file(storage, &relative, &file, &metadata)?;
+    verify_open_file(storage, relative, &file, &metadata)?;
     let identity = hash_file(&file, metadata.len())?;
-    verify_open_file(storage, &relative, &file, &metadata)?;
+    verify_open_file(storage, relative, &file, &metadata)?;
     Ok(PriorState::File(identity))
 }
 

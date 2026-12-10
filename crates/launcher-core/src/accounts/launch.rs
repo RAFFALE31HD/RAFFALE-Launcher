@@ -1,6 +1,9 @@
 //! Account authorization for the core launch service.
 
-use std::sync::{Arc, Weak};
+use std::{
+    sync::{Arc, Weak},
+    time::SystemTime,
+};
 
 use secrecy::{ExposeSecret, SecretString};
 
@@ -62,6 +65,10 @@ impl AuthorizedLaunchAccount {
         self.credential_revision
     }
 
+    pub(crate) const fn selection_revision(&self) -> u64 {
+        self.selection_revision
+    }
+
     pub const fn connectivity(&self) -> LaunchConnectivity {
         self.connectivity
     }
@@ -76,6 +83,47 @@ impl AuthorizedLaunchAccount {
 }
 
 impl AccountService {
+    pub(crate) fn is_access_fixture(&self) -> bool {
+        self.0.provider.is_loopback_fixture()
+    }
+
+    /// Snapshot an already verified online credential without initiating account renewal.
+    pub(crate) async fn ready_access_account(&self) -> Option<AuthorizedLaunchAccount> {
+        let client_id = self.0.client_id.as_deref().ok()?;
+        let state = self.0.state.lock().await;
+        let revision = state.selection_revision;
+        let account = state.launch_account(revision).ok()?;
+        if account.namespace != namespace(client_id)
+            || state.statuses.get(&account.uuid) != Some(&AccountSessionState::Ready)
+        {
+            return None;
+        }
+        let session = state.sessions.get(&account.uuid)?;
+        let identity = self.online_identity(account, session, client_id, revision);
+        state.launch_session(&identity).ok()?;
+        Some(identity)
+    }
+
+    fn online_identity(
+        &self,
+        account: &RegisteredAccount,
+        session: &Session,
+        client_id: &str,
+        selection_revision: u64,
+    ) -> AuthorizedLaunchAccount {
+        AuthorizedLaunchAccount {
+            service: Arc::downgrade(&self.0),
+            uuid: session.profile.uuid.clone(),
+            username: session.profile.username.clone(),
+            xuid: session.profile.xuid.clone(),
+            client_id: client_id.to_owned(),
+            namespace: account.namespace.clone(),
+            selection_revision,
+            credential_revision: session.revision,
+            connectivity: LaunchConnectivity::Online,
+        }
+    }
+
     pub async fn launch_account_view(&self) -> Result<LaunchAccountView, ErrorCode> {
         let state = self.0.state.lock().await;
         let view = state.view()?;
@@ -89,6 +137,48 @@ impl AccountService {
             active_uuid: view.active_uuid,
             state: status,
         })
+    }
+
+    /// Capture a selection while holding the account lock, before acquiring any credential.
+    pub(crate) async fn with_access_selection<T>(
+        &self,
+        capture: impl FnOnce(&str, u64) -> T,
+    ) -> Result<T, ErrorCode> {
+        let state = self.0.state.lock().await;
+        let revision = state.selection_revision;
+        let account = state.launch_account(revision)?;
+        Ok(capture(&account.uuid, revision))
+    }
+
+    /// Wait until the captured account selection is no longer current.
+    pub(crate) async fn access_selection_retired(&self, revision: u64) {
+        let mut updates = self.0.list_view.subscribe();
+        loop {
+            let retired = self.0.state.lock().await.launch_account(revision).is_err();
+            if retired || updates.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
+    /// Revalidate the captured online credential while preparing a proof or accepting its result.
+    pub(crate) async fn with_access_credential<T>(
+        &self,
+        identity: &AuthorizedLaunchAccount,
+        use_credential: impl FnOnce(&SecretString, SystemTime) -> T,
+    ) -> Result<T, ErrorCode> {
+        if !identity.service.ptr_eq(&Arc::downgrade(&self.0)) {
+            return Err(ErrorCode::AccountMismatch);
+        }
+        if identity.connectivity != LaunchConnectivity::Online {
+            return Err(ErrorCode::ReauthenticationRequired);
+        }
+        let state = self.0.state.lock().await;
+        let session = state.launch_session(identity)?;
+        Ok(use_credential(
+            &session.profile.minecraft,
+            session.profile.wall_expiry,
+        ))
     }
 
     /// Bind to the selected account, joining an existing silent renewal when necessary.
@@ -125,17 +215,8 @@ impl AccountService {
                     {
                         let session =
                             session.ok_or(error.unwrap_or(ErrorCode::AuthProviderUnavailable))?;
-                        let mut identity = AuthorizedLaunchAccount {
-                            service: Arc::downgrade(&self.0),
-                            uuid: session.profile.uuid.clone(),
-                            username: session.profile.username.clone(),
-                            xuid: session.profile.xuid.clone(),
-                            client_id: client_id.to_owned(),
-                            namespace: account.namespace.clone(),
-                            selection_revision,
-                            credential_revision: session.revision,
-                            connectivity: LaunchConnectivity::Online,
-                        };
+                        let mut identity =
+                            self.online_identity(account, session, client_id, selection_revision);
                         if joined_renewal {
                             identity.connectivity =
                                 launch_connectivity(error.map_or(Ok(()), Err), allow_cached)?;

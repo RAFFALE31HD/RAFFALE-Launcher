@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "access-api"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94.1"
+license = "UNLICENSED"
+publish = false
+
+[[bin]]
+name = "access-api"
+path = "src/main.rs"
+required-features = ["aws"]
+
+[[bin]]
+name = "manage-membership"
+path = "src/bin/manage-membership.rs"
+required-features = ["aws"]
+
+[dependencies]
+access-contract = { path = "../../crates/access-contract" }
+aws-config = { version = "=1.14.0", default-features = false, features = ["default-https-client", "rt-tokio"], optional = true }
+aws-sdk-dynamodb = { version = "=1.142.0", optional = true }
+aws-sdk-s3 = { version = "=1.164.0", default-features = false, features = ["default-https-client", "rt-tokio"], optional = true }
+getrandom = "=0.4.4"
+lambda_http = { version = "=1.3.2", default-features = false, features = ["apigw_http"], optional = true }
+secrecy = "=0.10.3"
+serde = "1.0.229"
+serde_json = "1.0.154"
+sha2 = { version = "=0.11.3", features = ["zeroize"] }
+tokio = { version = "=1.54.1", features = ["macros", "rt", "time"] }
+url = "2.5.9"
+
+[dev-dependencies]
+tokio = { version = "=1.54.1", features = ["macros", "test-util"] }
+
+[features]
+aws = ["dep:aws-config", "dep:aws-sdk-dynamodb", "dep:aws-sdk-s3", "dep:lambda_http"]
+
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"

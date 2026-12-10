@@ -7,6 +7,7 @@ import {
   gameInstallGet, modpackCancel, modpackConfirmOverwrite, modpackDelete, modpackInstall,
   modpackInstanceOptions, modpackInstancesGet, modpackOpenFolder, modpackRepair, modpackResume,
   modpackSetOptional, modpackUpdate,
+  restrictedInstanceOptions, restrictedSetOptional,
 } from "../ipc/commands";
 import { toLauncherError } from "../ipc/errors";
 import { onGameInstallChanged, onModpackInstanceChanged, onModpackOperationProgress } from "../ipc/events";
@@ -16,6 +17,7 @@ import type { IpcError } from "../ipc/generated/IpcError";
 import type { ModpackInstanceOptions } from "../ipc/generated/ModpackInstanceOptions";
 import type { ModpackInstanceView } from "../ipc/generated/ModpackInstanceView";
 import type { ModpackInstances } from "../ipc/generated/ModpackInstances";
+import type { ModpackOption } from "../ipc/generated/ModpackOption";
 import type { ModpackProgress } from "../ipc/generated/ModpackProgress";
 import type { ModpackRetainedFolder } from "../ipc/generated/ModpackRetainedFolder";
 import styles from "./Modpacks.module.css";
@@ -106,6 +108,7 @@ export function isActive(progress: ModpackProgress | undefined) {
 }
 
 type Target = { version: string; revision: number };
+type RestrictedOptionsScope = { selectionRevision: number; revision: number; epoch: number; signal: AbortSignal };
 type ControlsProps = {
   packId: string;
   name: string;
@@ -113,6 +116,7 @@ type ControlsProps = {
   progress: ModpackProgress | undefined;
   target: Target | null;
   localReady: boolean;
+  restrictedOptions: RestrictedOptionsScope | null;
   onProgress: (progress: ModpackProgress) => void;
   onRetained: (folder: ModpackRetainedFolder) => void;
 };
@@ -177,13 +181,111 @@ function OperationProgress({ progress }: { progress: ModpackProgress }) {
   );
 }
 
-function InstalledOptions({
-  packId, generation, disabled, onChange,
-}: {
+type InstalledOptionsProps = {
   packId: string;
   generation: number;
   disabled: boolean;
+};
+
+function InstalledOption({ item, disabled, onChange }: {
+  item: ModpackOption;
+  disabled: boolean;
   onChange: (optionId: string, enabled: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <label className={styles.choice}>
+      <input type="checkbox" disabled={disabled} checked={item.enabled}
+        onChange={(event) => onChange(item.optionId, event.currentTarget.checked)} />
+      <span>
+        {item.displayPath}
+        {item.pendingEnabled === null ? null : (
+          <small className={styles.pendingChoice}>
+            {t(item.pendingEnabled ? "modpacks.pendingEnabled" : "modpacks.pendingDisabled")}
+          </small>
+        )}
+      </span>
+    </label>
+  );
+}
+
+function RestrictedInstalledOptions({
+  packId, generation, disabled, scope, publicLoaded, publicEmpty,
+}: InstalledOptionsProps & { scope: RestrictedOptionsScope; publicLoaded: boolean; publicEmpty: boolean }) {
+  const { t } = useTranslation();
+  const { selectionRevision, signal } = scope;
+  const mounted = useRef(false);
+  const saving = useRef(false);
+  const readRevision = useRef(0);
+  const [pending, setPending] = useState(false);
+  const [view, setView] = useState<ModpackInstanceOptions | null>(null);
+  const [issue, setIssue] = useState<IpcError | null>(null);
+
+  const read = useCallback(async () => {
+    if (!mounted.current || signal.aborted) return;
+    const request = ++readRevision.current;
+    const current = () => mounted.current && !signal.aborted && request === readRevision.current;
+    try {
+      const next = await restrictedInstanceOptions(selectionRevision, packId);
+      if (!current()) return;
+      const matches = next.packId === packId && next.generation === generation;
+      setView(matches ? next : null);
+      setIssue(matches ? null : { code: "install_target_changed", params: {} });
+    } catch (raw) {
+      if (current()) {
+        setView(null);
+        setIssue(toLauncherError(raw).ipc);
+      }
+    }
+  }, [generation, packId, selectionRevision, signal]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const clear = () => { setView(null); setIssue(null); setPending(false); };
+    signal.addEventListener("abort", clear, { once: true });
+    void Promise.resolve().then(read);
+    return () => {
+      mounted.current = false;
+      readRevision.current += 1;
+      signal.removeEventListener("abort", clear);
+    };
+  }, [read, signal]);
+
+  async function toggle(optionId: string, enabled: boolean) {
+    if (!mounted.current || signal.aborted || disabled || saving.current) return;
+    saving.current = true;
+    setPending(true);
+    setIssue(null);
+    try {
+      await restrictedSetOptional(selectionRevision, packId, generation, optionId, enabled);
+      await read();
+    } catch (raw) {
+      if (mounted.current && !signal.aborted) setIssue(toLauncherError(raw).ipc);
+    } finally {
+      saving.current = false;
+      if (mounted.current && !signal.aborted) setPending(false);
+    }
+  }
+
+  if (signal.aborted) return null;
+  return (
+    <>
+      {issue ? <ErrorNotice error={issue} /> : null}
+      {!view && !issue && publicLoaded ? <p role="status">{t("modpacks.optionsLoading")}</p> : null}
+      {view?.items.length === 0 && publicEmpty ? <p>{t("catalog.noOptions")}</p> : null}
+      {view?.items.map((item) => (
+        <InstalledOption key={item.optionId} item={item} disabled={disabled || pending}
+          onChange={(optionId, enabled) => void toggle(optionId, enabled)} />
+      ))}
+    </>
+  );
+}
+
+function InstalledOptions({
+  packId, generation, disabled, onChange, restrictedOptions,
+}: InstalledOptionsProps & {
+  onChange: (optionId: string, enabled: boolean) => void;
+  restrictedOptions: RestrictedOptionsScope | null;
 }) {
   const { t } = useTranslation();
   const heading = useId();
@@ -203,32 +305,27 @@ function InstalledOptions({
     return () => { mounted = false; };
   }, [generation, packId]);
 
+  const scope = restrictedOptions?.signal.aborted ? null : restrictedOptions;
+  const scopeKey = scope && `${scope.epoch}:${scope.selectionRevision}:${scope.revision}`;
   return (
     <section className={styles.options} aria-labelledby={heading} aria-busy={disabled || (!view && !issue)}>
       <h3 id={heading}>{t("catalog.optionTitle")}</h3>
       {issue && <ErrorNotice error={issue} />}
       {!view && !issue ? <p role="status">{t("modpacks.optionsLoading")}</p> : null}
-      {view?.items.length === 0 ? <p>{t("catalog.noOptions")}</p> : null}
+      {view?.items.length === 0 && scope === null ? <p>{t("catalog.noOptions")}</p> : null}
       {view?.items.map((item) => (
-        <label className={styles.choice} key={item.optionId}>
-          <input type="checkbox" disabled={disabled} checked={item.enabled}
-            onChange={(event) => onChange(item.optionId, event.currentTarget.checked)} />
-          <span>
-            {item.displayPath}
-            {item.pendingEnabled === null ? null : (
-              <small className={styles.pendingChoice}>
-                {t(item.pendingEnabled ? "modpacks.pendingEnabled" : "modpacks.pendingDisabled")}
-              </small>
-            )}
-          </span>
-        </label>
+        <InstalledOption key={item.optionId} item={item} disabled={disabled} onChange={onChange} />
       ))}
+      {scope ? (
+        <RestrictedInstalledOptions key={scopeKey} packId={packId} generation={generation} scope={scope}
+          disabled={disabled} publicLoaded={view !== null || issue !== null} publicEmpty={view?.items.length === 0} />
+      ) : null}
     </section>
   );
 }
 
 export function InstanceControls({
-  packId, name, instance, progress, target, localReady, onProgress, onRetained,
+  packId, name, instance, progress, target, localReady, onProgress, onRetained, restrictedOptions,
 }: ControlsProps) {
   const { t } = useTranslation();
   const requesting = useRef(false);
@@ -372,7 +469,7 @@ export function InstanceControls({
       ) : null}
       {optionsOpen && canManageOptions ? (
         <InstalledOptions key={optionsRevision} packId={packId} generation={generation}
-          disabled={locked}
+          disabled={locked} restrictedOptions={restrictedOptions}
           onChange={(optionId, enabled) => {
             void run(() => modpackSetOptional(packId, generation, optionId, enabled), onProgress);
           }} />

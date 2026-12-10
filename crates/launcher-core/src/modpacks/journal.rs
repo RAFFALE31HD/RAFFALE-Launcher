@@ -174,3 +174,186 @@ fn validate<A>(
     }
     journal.actions.iter().try_for_each(&mut validate_action)
 }
+
+/// A single durable record replaces the installed inventory atomically. Pending records
+/// retain the prior ownership and block use until the exact target can be replayed.
+pub(super) mod protected {
+    use access_contract::SignedVariant;
+    use serde::{Deserialize, Serialize};
+
+    use super::{
+        CompatibilityMode, RelativePath, SCHEMA_VERSION, Storage, Versioned, ensure_pack_id,
+        invalid, io, read_bounded, valid_digest, write_record,
+    };
+
+    // Applying can carry two escaped signed manifests, each bounded by access-contract.
+    const RECORD_LIMIT: usize = 2 * 24 * 1024 * 1024;
+
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(crate) struct Installed {
+        pub generation: u64,
+        pub release: SignedVariant,
+        pub prepared_game_generation: String,
+        pub compatibility: CompatibilityMode,
+    }
+
+    #[derive(Deserialize, Serialize)]
+    #[serde(tag = "state", rename_all = "camelCase", deny_unknown_fields)]
+    pub(in crate::modpacks) enum State {
+        Applying {
+            previous: Option<Installed>,
+            target: SignedVariant,
+            compatibility: CompatibilityMode,
+        },
+        Active {
+            installed: Installed,
+        },
+    }
+
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(in crate::modpacks) struct Record {
+        pub owner: String,
+        pub pack_id: String,
+        pub state: State,
+    }
+
+    pub(in crate::modpacks) fn read(
+        storage: &Storage,
+        owner: &str,
+        pack_id: &str,
+    ) -> io::Result<Option<Record>> {
+        let path = storage.path(&record_path(owner, pack_id)?)?;
+        let Some(bytes) = read_bounded(&path, RECORD_LIMIT)? else {
+            return Ok(None);
+        };
+        let envelope: Versioned<Record> = serde_json::from_slice(&bytes)?;
+        if envelope.schema_version != SCHEMA_VERSION
+            || envelope.record.owner != owner
+            || envelope.record.pack_id != pack_id
+        {
+            return Err(invalid("invalid protected installation scope"));
+        }
+        Ok(Some(envelope.record))
+    }
+
+    pub(in crate::modpacks) fn write(storage: &Storage, record: &Record) -> io::Result<()> {
+        write_record(
+            storage,
+            &record_path(&record.owner, &record.pack_id)?,
+            record,
+            RECORD_LIMIT,
+        )
+    }
+
+    fn record_path(owner: &str, pack_id: &str) -> io::Result<RelativePath> {
+        ensure_pack_id(pack_id)?;
+        if !valid_digest(owner, 32) {
+            return Err(invalid("invalid protected installation owner"));
+        }
+        RelativePath::new(&format!(
+            "restricted-state/{owner}/{pack_id}/installation.json"
+        ))
+    }
+}
+
+/// Protected ownership for shared public instances. Public receipts and journals stay public-only.
+pub(crate) mod supplement {
+    use access_contract::{ReleaseBinding, TargetKind};
+    use serde::{Deserialize, Serialize};
+
+    use super::{
+        BTreeSet, RelativePath, SCHEMA_VERSION, Storage, Versioned, ensure_pack_id, fs,
+        insert_path, invalid, io, read_bounded, sync_parents, valid_digest, write_record,
+    };
+    use crate::modpacks::{
+        model::Placement,
+        store::{INVENTORY_BYTE_LIMIT, MAX_ENTRIES, SHA512_HEX_LEN, managed_destination},
+    };
+
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(crate) struct Record {
+        pub owner: String,
+        pub binding: ReleaseBinding,
+        pub generation: u64,
+        pub phase: Phase,
+        pub entries: Vec<Entry>,
+    }
+
+    #[derive(Deserialize, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "camelCase")]
+    pub(crate) enum Phase {
+        Applying,
+        Active,
+    }
+
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(crate) struct Entry {
+        pub path: String,
+        pub sha512: String,
+        pub placement: Placement,
+    }
+
+    pub(crate) fn read(storage: &Storage, pack_id: &str) -> io::Result<Option<Record>> {
+        let path = storage.path(&relative(pack_id, "placements.json")?)?;
+        let Some(bytes) = read_bounded(&path, INVENTORY_BYTE_LIMIT)? else {
+            return Ok(None);
+        };
+        let envelope: Versioned<Record> = serde_json::from_slice(&bytes)?;
+        if envelope.schema_version != SCHEMA_VERSION {
+            return Err(invalid("unsupported supplement ownership schema"));
+        }
+        validate(&envelope.record, pack_id)?;
+        Ok(Some(envelope.record))
+    }
+
+    pub(crate) fn write(storage: &Storage, record: &Record) -> io::Result<()> {
+        let pack_id = &record.binding.pack_id;
+        validate(record, pack_id)?;
+        write_record(
+            storage,
+            &relative(pack_id, "placements.json")?,
+            record,
+            INVENTORY_BYTE_LIMIT,
+        )
+    }
+
+    pub(crate) fn clear(storage: &Storage, pack_id: &str) -> io::Result<()> {
+        let path = storage.path(&relative(pack_id, "placements.json")?)?;
+        match fs::remove_file(&path) {
+            Ok(()) => sync_parents(storage, &path),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) fn relative(pack_id: &str, suffix: &str) -> io::Result<RelativePath> {
+        ensure_pack_id(pack_id)?;
+        RelativePath::new(&format!("restricted-state/public/{pack_id}/{suffix}"))
+    }
+
+    fn validate(record: &Record, pack_id: &str) -> io::Result<()> {
+        let mut paths = BTreeSet::new();
+        if record.binding.kind != TargetKind::Supplement
+            || record.binding.pack_id != pack_id
+            || record.binding.validate().is_err()
+            || !valid_digest(&record.owner, 32)
+            || record.generation == 0
+            || record.entries.len() > MAX_ENTRIES
+        {
+            return Err(invalid("invalid supplement ownership"));
+        }
+        for entry in &record.entries {
+            if !valid_digest(&entry.sha512, SHA512_HEX_LEN)
+                || managed_destination(&entry.path)? != entry.path
+                || !insert_path(&mut paths, entry.path.clone())
+            {
+                return Err(invalid("invalid supplement placement"));
+            }
+        }
+        Ok(())
+    }
+}

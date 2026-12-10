@@ -8,6 +8,7 @@ pub mod diff;
 pub mod endpoints;
 pub mod error;
 pub mod import;
+pub mod protected;
 pub mod providers;
 pub mod publish;
 pub mod release_lock;

@@ -7,9 +7,10 @@
 
 use std::path::Path;
 
+use launcher_core::access::desktop::{RestrictedCatalog, RestrictedDesktop};
 use launcher_core::data_dir::mover::DataDirRecovered;
 use launcher_core::data_dir::preflight::DataDirCandidate;
-use launcher_core::error::{CoreError, IpcError};
+use launcher_core::error::{AccessError, CoreError, IpcError};
 use launcher_core::ipc_types::AppInfo;
 use launcher_core::settings::service::SettingsView;
 use launcher_core::social_links::SocialLinkView;
@@ -35,6 +36,12 @@ impl From<CoreError> for CommandError {
 }
 
 pub type CommandResult<T> = Result<T, CommandError>;
+
+impl From<AccessError> for CommandError {
+    fn from(error: AccessError) -> Self {
+        Self::from(error.code())
+    }
+}
 
 const EVENT_PROGRESS: &str = "data-dir-move-progress";
 const EVENT_RECOVERED: &str = "data-dir-recovered";
@@ -399,6 +406,155 @@ pub async fn catalog_cover(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+fn restricted(state: &AppState) -> CommandResult<&RestrictedDesktop> {
+    state
+        .restricted
+        .as_ref()
+        .ok_or_else(|| AccessError::ResourceUnavailable.into())
+}
+
+async fn restricted_catalog(
+    state: &AppState,
+    refresh: bool,
+) -> CommandResult<Option<RestrictedCatalog>> {
+    let Some(service) = &state.restricted else {
+        return Ok(None);
+    };
+    Ok(service
+        .catalog(
+            &state.catalog,
+            modpacks(state)?,
+            &modpack_lease(state)?,
+            refresh,
+        )
+        .await?)
+}
+
+#[tauri::command]
+pub async fn restricted_catalog_get(
+    state: State<'_, AppState>,
+) -> CommandResult<Option<RestrictedCatalog>> {
+    restricted_catalog(&state, false).await
+}
+
+#[tauri::command]
+pub async fn restricted_catalog_refresh(
+    state: State<'_, AppState>,
+) -> CommandResult<Option<RestrictedCatalog>> {
+    restricted_catalog(&state, true).await
+}
+
+#[tauri::command]
+pub async fn restricted_catalog_cover(
+    state: State<'_, AppState>,
+    selection_revision: u64,
+    pack_id: String,
+    revision: u64,
+) -> CommandResult<tauri::ipc::Response> {
+    let service = restricted(&state)?;
+    let scope = service.scope(&state.catalog, selection_revision).await?;
+    let bytes = service
+        .cover(&state.catalog, &scope, &pack_id, revision)
+        .await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub async fn restricted_install(
+    state: State<'_, AppState>,
+    selection_revision: u64,
+    pack_id: String,
+    revision: u64,
+    compatibility: Option<CompatibilityMode>,
+) -> CommandResult<()> {
+    let service = restricted(&state)?;
+    let scope = service.scope(&state.catalog, selection_revision).await?;
+    Ok(service
+        .install(
+            &state.catalog,
+            modpacks(&state)?,
+            &scope,
+            modpack_lease(&state)?,
+            (&pack_id, revision),
+            compatibility.unwrap_or_default(),
+        )
+        .await?)
+}
+
+#[tauri::command]
+pub async fn restricted_play(
+    state: State<'_, AppState>,
+    selection_revision: u64,
+    instance: InstanceSelector,
+) -> CommandResult<SessionSnapshot> {
+    let service = restricted(&state)?;
+    let scope = service.scope(&state.catalog, selection_revision).await?;
+    Ok(service
+        .play(launch_service(&state)?, &scope, &instance)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn restricted_game_get(
+    state: State<'_, AppState>,
+    selection_revision: u64,
+    instance: InstanceSelector,
+) -> CommandResult<Option<SessionSnapshot>> {
+    let service = restricted(&state)?;
+    let scope = service.scope(&state.catalog, selection_revision).await?;
+    Ok(launch_service(&state)?
+        .restricted_session(&service.access, &scope, &instance)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn restricted_game_console(
+    state: State<'_, AppState>,
+    selection_revision: u64,
+    instance: InstanceSelector,
+    session_id: SessionId,
+    after: Option<u64>,
+) -> CommandResult<ConsolePage> {
+    let service = restricted(&state)?;
+    let scope = service.scope(&state.catalog, selection_revision).await?;
+    Ok(launch_service(&state)?
+        .restricted_console(&service.access, &scope, &instance, &session_id, after)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn restricted_game_report(
+    state: State<'_, AppState>,
+    selection_revision: u64,
+    instance: InstanceSelector,
+    session_id: SessionId,
+    cursor: Option<u32>,
+) -> CommandResult<ReportPage> {
+    let service = restricted(&state)?;
+    let scope = service.scope(&state.catalog, selection_revision).await?;
+    Ok(launch_service(&state)?
+        .restricted_report(&service.access, &scope, &instance, &session_id, cursor)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn restricted_worlds<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    selection_revision: u64,
+    instance: InstanceSelector,
+) -> CommandResult<()> {
+    let service = restricted(&state)?;
+    let scope = service.scope(&state.catalog, selection_revision).await?;
+    launch_service(&state)?
+        .with_restricted_worlds_path(&service.access, &scope, &instance, |path| {
+            app.opener()
+                .open_path(path.to_string_lossy(), None::<&str>)
+                .map_err(|_| CommandError::from(AccessError::ResourceUnavailable))
+        })
+        .await?
+}
+
 #[tauri::command]
 pub async fn catalog_pack_options(
     state: State<'_, AppState>,
@@ -571,6 +727,17 @@ fn modpack_lease(state: &AppState) -> CommandResult<DataRootLease> {
         .map_err(|error| settings_error(&error))?)
 }
 
+async fn active_supplement(
+    state: &AppState,
+    lease: &DataRootLease,
+) -> Option<launcher_core::modpacks::service::SupplementAccess> {
+    state
+        .restricted
+        .as_ref()?
+        .active_supplement_context(&state.catalog, lease)
+        .await
+}
+
 pub fn start_modpack_events<R: Runtime>(app: AppHandle<R>, modpacks: &ModpackService) {
     let mut events = modpacks.subscribe();
     tauri::async_runtime::spawn(async move {
@@ -609,15 +776,27 @@ pub async fn modpack_install(
     publication_revision: u64,
     compatibility_mode: Option<CompatibilityMode>,
 ) -> CommandResult<ModpackProgress> {
-    Ok(modpacks(&state)?
-        .install(
-            modpack_lease(&state)?,
-            &pack_id,
-            &pack_version,
-            publication_revision,
-            compatibility_mode.unwrap_or_default(),
-        )
-        .await?)
+    let service = modpacks(&state)?;
+    let lease = modpack_lease(&state)?;
+    let mode = compatibility_mode.unwrap_or_default();
+    Ok(
+        if let Some(access) = active_supplement(&state, &lease).await {
+            service
+                .install_with_supplement(
+                    lease,
+                    &pack_id,
+                    &pack_version,
+                    publication_revision,
+                    mode,
+                    access,
+                )
+                .await?
+        } else {
+            service
+                .install(lease, &pack_id, &pack_version, publication_revision, mode)
+                .await?
+        },
+    )
 }
 
 #[tauri::command]
@@ -628,15 +807,27 @@ pub async fn modpack_update(
     publication_revision: u64,
     compatibility_mode: Option<CompatibilityMode>,
 ) -> CommandResult<ModpackProgress> {
-    Ok(modpacks(&state)?
-        .update(
-            modpack_lease(&state)?,
-            &pack_id,
-            &pack_version,
-            publication_revision,
-            compatibility_mode.unwrap_or_default(),
-        )
-        .await?)
+    let service = modpacks(&state)?;
+    let lease = modpack_lease(&state)?;
+    let mode = compatibility_mode.unwrap_or_default();
+    Ok(
+        if let Some(access) = active_supplement(&state, &lease).await {
+            service
+                .update_with_supplement(
+                    lease,
+                    &pack_id,
+                    &pack_version,
+                    publication_revision,
+                    mode,
+                    access,
+                )
+                .await?
+        } else {
+            service
+                .update(lease, &pack_id, &pack_version, publication_revision, mode)
+                .await?
+        },
+    )
 }
 
 #[tauri::command]
@@ -654,9 +845,17 @@ pub async fn modpack_resume(
     state: State<'_, AppState>,
     pack_id: String,
 ) -> CommandResult<ModpackProgress> {
-    Ok(modpacks(&state)?
-        .resume(modpack_lease(&state)?, &pack_id)
-        .await?)
+    let service = modpacks(&state)?;
+    let lease = modpack_lease(&state)?;
+    Ok(
+        if let Some(access) = active_supplement(&state, &lease).await {
+            service
+                .resume_with_supplement(lease, &pack_id, access)
+                .await?
+        } else {
+            service.resume(lease, &pack_id).await?
+        },
+    )
 }
 
 #[tauri::command]
@@ -664,9 +863,17 @@ pub async fn modpack_repair(
     state: State<'_, AppState>,
     pack_id: String,
 ) -> CommandResult<ModpackProgress> {
-    Ok(modpacks(&state)?
-        .repair(modpack_lease(&state)?, &pack_id)
-        .await?)
+    let service = modpacks(&state)?;
+    let lease = modpack_lease(&state)?;
+    Ok(
+        if let Some(access) = active_supplement(&state, &lease).await {
+            service
+                .repair_with_supplement(lease, &pack_id, access)
+                .await?
+        } else {
+            service.repair(lease, &pack_id).await?
+        },
+    )
 }
 
 #[tauri::command]
@@ -684,6 +891,39 @@ pub async fn modpack_instance_options(
 ) -> CommandResult<ModpackInstanceOptions> {
     let root = modpack_lease(&state)?;
     Ok(modpacks(&state)?.options(root.path(), &pack_id).await?)
+}
+
+#[tauri::command]
+pub async fn restricted_instance_options(
+    state: State<'_, AppState>,
+    selection_revision: u64,
+    pack_id: String,
+) -> CommandResult<ModpackInstanceOptions> {
+    let restricted = restricted(&state)?;
+    let lease = modpack_lease(&state)?;
+    let scope = restricted.scope(&state.catalog, selection_revision).await?;
+    let access = restricted.supplement_context(scope, &lease);
+    Ok(modpacks(&state)?
+        .supplement_options(&lease, &pack_id, &access)
+        .await?)
+}
+
+#[tauri::command]
+pub async fn restricted_set_optional(
+    state: State<'_, AppState>,
+    selection_revision: u64,
+    pack_id: String,
+    generation: u64,
+    option_id: String,
+    enabled: bool,
+) -> CommandResult<()> {
+    let restricted = restricted(&state)?;
+    let lease = modpack_lease(&state)?;
+    let scope = restricted.scope(&state.catalog, selection_revision).await?;
+    let access = restricted.supplement_context(scope, &lease);
+    Ok(modpacks(&state)?
+        .set_supplement_optional(lease, &pack_id, generation, &option_id, enabled, access)
+        .await?)
 }
 
 #[tauri::command]
@@ -774,7 +1014,17 @@ pub async fn game_launch_start(
     state: State<'_, AppState>,
     selection: PlaySelector,
 ) -> CommandResult<SessionSnapshot> {
-    Ok(launch_service(&state)?.start(selection).await?)
+    let service = launch_service(&state)?;
+    let context = if let Ok(lease) = modpack_lease(&state) {
+        active_supplement(&state, &lease).await
+    } else {
+        None
+    };
+    Ok(if let Some(access) = context {
+        service.start_with_supplement(selection, access).await?
+    } else {
+        service.start(selection).await?
+    })
 }
 
 #[tauri::command]
@@ -826,7 +1076,21 @@ pub fn game_launch_report(
 pub fn start_launch_events<R: Runtime>(app: AppHandle<R>, service: &LaunchService) {
     let mut sessions = service.subscribe();
     let mut console = service.subscribe_console();
+    let mut protected = service.subscribe_restricted();
     let session_app = app.clone();
+    let protected_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match protected.recv().await {
+                Ok(revision) => {
+                    let _ =
+                        protected_app.emit_to(window::MAIN, "restricted-game-changed", revision);
+                }
+                Err(_) if protected.is_closed() => break,
+                Err(_) => {}
+            }
+        }
+    });
     tauri::async_runtime::spawn(async move {
         loop {
             match sessions.recv().await {

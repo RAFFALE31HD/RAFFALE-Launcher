@@ -96,6 +96,59 @@ pub enum ErrorCode {
     LaunchSpawnFailed,
     LaunchAbnormalExit,
     LaunchDiagnosticUnavailable,
+    AccessOriginInvalid,
+    AccessSessionRequired,
+    AccessProofInvalid,
+    AccessResourceUnavailable,
+    AccessViewChanged,
+    AccessRateLimited,
+    AccessServiceUnavailable,
+}
+
+/// Safe core failures for restricted access. The desktop integration maps these to IPC errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AccessError {
+    #[error("{}", .0.as_str())]
+    Account(ErrorCode),
+    #[error("access_origin_invalid")]
+    OriginInvalid,
+    #[error("access_session_required")]
+    SessionRequired,
+    #[error("access_proof_invalid")]
+    ProofInvalid,
+    #[error("access_resource_unavailable")]
+    ResourceUnavailable,
+    #[error("access_view_changed")]
+    ViewChanged,
+    #[error("access_rate_limited")]
+    RateLimited,
+    #[error("access_service_unavailable")]
+    ServiceUnavailable,
+}
+
+impl From<ErrorCode> for AccessError {
+    fn from(code: ErrorCode) -> Self {
+        Self::Account(code)
+    }
+}
+
+impl AccessError {
+    pub const fn code(self) -> ErrorCode {
+        match self {
+            Self::Account(code) => code,
+            Self::OriginInvalid => ErrorCode::AccessOriginInvalid,
+            Self::SessionRequired => ErrorCode::AccessSessionRequired,
+            Self::ProofInvalid => ErrorCode::AccessProofInvalid,
+            Self::ResourceUnavailable => ErrorCode::AccessResourceUnavailable,
+            Self::ViewChanged => ErrorCode::AccessViewChanged,
+            Self::RateLimited => ErrorCode::AccessRateLimited,
+            Self::ServiceUnavailable => ErrorCode::AccessServiceUnavailable,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        self.code().as_str()
+    }
 }
 
 /// Serializable error crossing the IPC boundary: `{ code, params }`.
@@ -202,7 +255,7 @@ pub enum CoreError {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 84] = [
+    pub const ALL: [Self; 91] = [
         Self::MemoryOutOfRange,
         Self::DataDirSame,
         Self::DataDirNested,
@@ -287,6 +340,13 @@ impl ErrorCode {
         Self::LaunchSpawnFailed,
         Self::LaunchAbnormalExit,
         Self::LaunchDiagnosticUnavailable,
+        Self::AccessOriginInvalid,
+        Self::AccessSessionRequired,
+        Self::AccessProofInvalid,
+        Self::AccessResourceUnavailable,
+        Self::AccessViewChanged,
+        Self::AccessRateLimited,
+        Self::AccessServiceUnavailable,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -375,6 +435,13 @@ impl ErrorCode {
             Self::LaunchSpawnFailed => "launch_spawn_failed",
             Self::LaunchAbnormalExit => "launch_abnormal_exit",
             Self::LaunchDiagnosticUnavailable => "launch_diagnostic_unavailable",
+            Self::AccessOriginInvalid => "access_origin_invalid",
+            Self::AccessSessionRequired => "access_session_required",
+            Self::AccessProofInvalid => "access_proof_invalid",
+            Self::AccessResourceUnavailable => "access_resource_unavailable",
+            Self::AccessViewChanged => "access_view_changed",
+            Self::AccessRateLimited => "access_rate_limited",
+            Self::AccessServiceUnavailable => "access_service_unavailable",
         }
     }
 }
@@ -437,8 +504,8 @@ impl CoreError {
 mod tests {
     use super::*;
 
-    /// Must match contracts/ipc.md "Error codes" exactly.
-    const CONTRACT_CODES: [&str; 84] = [
+    /// Stable error codes in feature IPC contracts, in declaration order.
+    const CONTRACT_CODES: [&str; 91] = [
         "memory_out_of_range",
         "data_dir_same",
         "data_dir_nested",
@@ -523,6 +590,13 @@ mod tests {
         "launch_spawn_failed",
         "launch_abnormal_exit",
         "launch_diagnostic_unavailable",
+        "access_origin_invalid",
+        "access_session_required",
+        "access_proof_invalid",
+        "access_resource_unavailable",
+        "access_view_changed",
+        "access_rate_limited",
+        "access_service_unavailable",
     ];
 
     #[test]

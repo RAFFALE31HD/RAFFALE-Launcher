@@ -9,6 +9,7 @@ import type { PlaySelector } from "./generated/PlaySelector";
 import type { SessionSnapshot } from "./generated/SessionSnapshot";
 import type { ConsolePage } from "./generated/ConsolePage";
 import type { ReportPage } from "./generated/ReportPage";
+import type { SessionId } from "./generated/SessionId";
 import type { CompatibilityMode } from "./generated/CompatibilityMode";
 import type { InstallProgress } from "./generated/InstallProgress";
 import type { ModpackInstanceOptions } from "./generated/ModpackInstanceOptions";
@@ -17,6 +18,7 @@ import type { ModpackProgress } from "./generated/ModpackProgress";
 import type { ModpackRetainedFolder } from "./generated/ModpackRetainedFolder";
 import type { InstallView } from "./generated/InstallView";
 import type { CatalogView } from "./generated/CatalogView";
+import type { RestrictedCatalog } from "./generated/RestrictedCatalog";
 import type { PackOptionsView } from "./generated/PackOptionsView";
 import type { AccountsView } from "./generated/AccountsView";
 import type { CurrentAttemptView } from "./generated/CurrentAttemptView";
@@ -72,6 +74,30 @@ export const catalogPackOptions = (packId: string, publicationRevision: number):
   call("catalog_pack_options", { packId, publicationRevision });
 export const catalogSetOptional = (packId: string, publicationRevision: number, itemId: string, enabled: boolean): Promise<PackOptionsView> =>
   call("catalog_set_optional", { packId, publicationRevision, itemId, enabled });
+
+export const restrictedCatalogGet = (): Promise<RestrictedCatalog | null> => call("restricted_catalog_get");
+export const restrictedCatalogRefresh = (): Promise<RestrictedCatalog | null> => call("restricted_catalog_refresh");
+export const restrictedCatalogCover = (selectionRevision: number, packId: string, revision: number): Promise<ArrayBuffer> =>
+  call("restricted_catalog_cover", { selectionRevision, packId, revision });
+export const restrictedInstall = (selectionRevision: number, packId: string, revision: number, compatibility: CompatibilityMode): Promise<void> =>
+  call("restricted_install", { selectionRevision, packId, revision, compatibility });
+export const restrictedPlay = (selectionRevision: number, instance: InstanceSelector): Promise<SessionSnapshot> =>
+  call("restricted_play", { selectionRevision, instance });
+export const restrictedWorlds = (selectionRevision: number, instance: InstanceSelector): Promise<void> =>
+  call("restricted_worlds", { selectionRevision, instance });
+export const restrictedGameGet = (selectionRevision: number, instance: InstanceSelector): Promise<SessionSnapshot | null> =>
+  call("restricted_game_get", { selectionRevision, instance });
+export const restrictedGameConsole = (
+  selectionRevision: number, instance: InstanceSelector, sessionId: SessionId, after?: number,
+): Promise<ConsolePage> => call("restricted_game_console", { selectionRevision, instance, sessionId, after });
+export const restrictedGameReport = (
+  selectionRevision: number, instance: InstanceSelector, sessionId: SessionId, cursor?: number,
+): Promise<ReportPage> => call("restricted_game_report", { selectionRevision, instance, sessionId, cursor });
+export const restrictedInstanceOptions = (selectionRevision: number, packId: string): Promise<ModpackInstanceOptions> =>
+  call("restricted_instance_options", { selectionRevision, packId });
+export const restrictedSetOptional = (
+  selectionRevision: number, packId: string, generation: number, optionId: string, enabled: boolean,
+): Promise<void> => call("restricted_set_optional", { selectionRevision, packId, generation, optionId, enabled });
 
 export const gameInstallGet = (packId: string): Promise<InstallView> =>
   call("game_install_get", { packId });

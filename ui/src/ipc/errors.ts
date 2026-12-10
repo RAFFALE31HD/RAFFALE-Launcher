@@ -62,6 +62,13 @@ const ERROR_CODES = [
   "catalog_publication_changed",
   "catalog_option_invalid",
   "catalog_preferences_unavailable",
+  "access_origin_invalid",
+  "access_session_required",
+  "access_proof_invalid",
+  "access_resource_unavailable",
+  "access_view_changed",
+  "access_rate_limited",
+  "access_service_unavailable",
   "install_target_changed",
   "install_target_unavailable",
   "install_platform_unsupported",
@@ -216,6 +223,14 @@ export function errorMessage(t: TFunction, error: IpcError, params: Record<strin
       return t("errors.catalog_option_invalid");
     case "catalog_preferences_unavailable":
       return t("errors.catalog_preferences_unavailable");
+    case "access_origin_invalid":
+    case "access_session_required":
+    case "access_proof_invalid":
+    case "access_resource_unavailable":
+    case "access_view_changed":
+    case "access_rate_limited":
+    case "access_service_unavailable":
+      return t(`errors.${error.code}`);
     case "install_target_changed":
       return t("errors.install_target_changed");
     case "install_target_unavailable":

@@ -5,6 +5,8 @@ mod state;
 mod window;
 
 #[cfg(test)]
+mod access_revocation_ipc_tests;
+#[cfg(test)]
 mod game_launch_ipc_tests;
 #[cfg(test)]
 mod install_ipc_tests;
@@ -14,6 +16,8 @@ mod modpack_ipc_tests;
 mod modpack_manage_ipc_tests;
 #[cfg(test)]
 mod modpack_update_ipc_tests;
+#[cfg(test)]
+mod restricted_access_ipc_tests;
 
 use std::sync::Mutex;
 use std::time::Instant;
@@ -144,6 +148,17 @@ fn invoke_handler<R: tauri::Runtime>()
         commands::catalog_get,
         commands::catalog_refresh,
         commands::catalog_cover,
+        commands::restricted_catalog_get,
+        commands::restricted_catalog_refresh,
+        commands::restricted_catalog_cover,
+        commands::restricted_install,
+        commands::restricted_play,
+        commands::restricted_worlds,
+        commands::restricted_game_get,
+        commands::restricted_game_console,
+        commands::restricted_game_report,
+        commands::restricted_instance_options,
+        commands::restricted_set_optional,
         commands::catalog_pack_options,
         commands::catalog_set_optional,
         commands::game_install_get,
@@ -219,6 +234,9 @@ fn initialize<R: tauri::Runtime>(
     if let Ok(service) = &state.launch {
         commands::start_launch_events(app.handle().clone(), service);
         window::start_game_window(app.handle().clone(), service);
+    }
+    if let Some(restricted) = &state.restricted {
+        tauri::async_runtime::spawn(restricted.access.monitor_sessions(state.catalog.clone()));
     }
     app.manage(state);
     window::create_main(app.handle())?;

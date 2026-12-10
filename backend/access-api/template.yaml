@@ -1,0 +1,267 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Disposable restricted-access infrastructure. The default creates no endpoint.
+Parameters:
+  ProvisionFixtureEndpoint:
+    Type: String
+    AllowedValues: ['false', 'true']
+    Default: 'false'
+  CodeBucket:
+    Type: String
+    Default: ''
+    Description: Regional staging bucket containing the disabled-provider Lambda package.
+  CodeKey:
+    Type: String
+    Default: ''
+  CodeVersion:
+    Type: String
+    Default: ''
+    Description: Immutable S3 version of the Lambda package.
+  RequestsPerSecond:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    Description: Disposable HTTP stage rate limit. Tune using qualification traffic.
+  RequestBurst:
+    Type: Number
+    Default: 10
+    MinValue: 1
+    Description: Disposable HTTP stage burst limit.
+  WorkerConcurrency:
+    Type: Number
+    Default: 2
+    MinValue: 1
+    Description: Disposable Lambda concurrency cap.
+  LogRetentionDays:
+    Type: Number
+    Default: 7
+    AllowedValues: [1, 3, 5, 7, 14, 30]
+    Description: Short retention for deployment and API status logs.
+Conditions:
+  EnableFixture: !Equals [!Ref ProvisionFixtureEndpoint, 'true']
+Rules:
+  ImmutableCodeForFixture:
+    RuleCondition: !Equals [!Ref ProvisionFixtureEndpoint, 'true']
+    Assertions:
+      - Assert: !And
+          - !Not [!Equals [!Ref CodeBucket, '']]
+          - !Not [!Equals [!Ref CodeKey, '']]
+          - !Not [!Equals [!Ref CodeVersion, '']]
+          - !Not [!Equals [!Ref CodeVersion, 'null']]
+        AssertDescription: Provide an immutable staging object before enabling the fixture endpoint.
+Resources:
+  PrivateArtifacts:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+  PrivateArtifactsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref PrivateArtifacts
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt PrivateArtifacts.Arn
+              - !Sub '${PrivateArtifacts.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+  AccessState:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+  MembershipPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attach only to the separately authenticated membership operator role.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: [dynamodb:GetItem, dynamodb:PutItem]
+            Resource: !GetAtt AccessState.Arn
+            Condition:
+              'ForAllValues:StringLike':
+                dynamodb:LeadingKeys: ['membership#*']
+  ProtectedPublisherPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Private side of coordinated publication. Attach to the publication role.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: [s3:GetBucketPublicAccessBlock, s3:GetBucketVersioning]
+            Resource: !GetAtt PrivateArtifacts.Arn
+          - Effect: Allow
+            Action: [s3:GetObject, s3:PutObject]
+            Resource:
+              - !Sub '${PrivateArtifacts.Arn}/indexes/*'
+              - !Sub '${PrivateArtifacts.Arn}/variants/*'
+              - !Sub '${PrivateArtifacts.Arn}/cards/*'
+              - !Sub '${PrivateArtifacts.Arn}/objects/*'
+          - Effect: Allow
+            Action: [dynamodb:GetItem, dynamodb:PutItem]
+            Resource: !GetAtt AccessState.Arn
+            Condition:
+              'ForAllValues:StringEquals':
+                dynamodb:LeadingKeys: ['publication#active']
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Condition: EnableFixture
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+  GatewayLogs:
+    Type: AWS::Logs::LogGroup
+    Condition: EnableFixture
+    Properties:
+      RetentionInDays: !Ref LogRetentionDays
+  AccessRole:
+    Type: AWS::IAM::Role
+    Condition: EnableFixture
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AccessService
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt AccessState.Arn
+                Condition:
+                  'ForAllValues:StringLike':
+                    dynamodb:LeadingKeys: ['session#*', 'membership#*', 'publication#active']
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt AccessState.Arn
+                Condition:
+                  'ForAllValues:StringLike':
+                    dynamodb:LeadingKeys: ['session#*']
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !GetAtt AccessState.Arn
+                Condition:
+                  'ForAllValues:StringLike':
+                    dynamodb:LeadingKeys: ['rate#*']
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub '${PrivateArtifacts.Arn}/indexes/*'
+                  - !Sub '${PrivateArtifacts.Arn}/variants/*'
+                  - !Sub '${PrivateArtifacts.Arn}/cards/*'
+                  - !Sub '${PrivateArtifacts.Arn}/objects/*'
+              - Effect: Allow
+                Action: s3:GetObjectVersion
+                Resource: !Sub '${PrivateArtifacts.Arn}/objects/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt WorkerLogs.Arn
+  Worker:
+    Type: AWS::Lambda::Function
+    Condition: EnableFixture
+    Properties:
+      Runtime: provided.al2023
+      Handler: bootstrap
+      Architectures: [x86_64]
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeVersion
+      Role: !GetAtt AccessRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref WorkerLogs
+      ReservedConcurrentExecutions: !Ref WorkerConcurrency
+  Gateway:
+    Type: AWS::ApiGatewayV2::Api
+    Condition: EnableFixture
+    Properties:
+      Name: !Sub '${AWS::StackName}-access-fixture'
+      ProtocolType: HTTP
+  WorkerIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Condition: EnableFixture
+    Properties:
+      ApiId: !Ref Gateway
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt Worker.Arn
+      PayloadFormatVersion: '2.0'
+  WorkerRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Condition: EnableFixture
+    Properties:
+      ApiId: !Ref Gateway
+      RouteKey: 'POST /v1/session'
+      Target: !Sub 'integrations/${WorkerIntegration}'
+  GatewayInvocation:
+    Type: AWS::Lambda::Permission
+    Condition: EnableFixture
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Worker
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Gateway}/$default/POST/v1/session'
+  GatewayStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Condition: EnableFixture
+    DependsOn: [WorkerRoute, GatewayInvocation]
+    Properties:
+      ApiId: !Ref Gateway
+      StageName: '$default'
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: !Ref RequestsPerSecond
+        ThrottlingBurstLimit: !Ref RequestBurst
+      AccessLogSettings:
+        DestinationArn: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${GatewayLogs}'
+        Format: '{"requestId":"$context.requestId","route":"$context.routeKey","status":"$context.status"}'
+Outputs:
+  FixtureEndpoint:
+    Condition: EnableFixture
+    Value: !GetAtt Gateway.ApiEndpoint
+  PrivateBucket:
+    Value: !Ref PrivateArtifacts
+  AccessTableArn:
+    Value: !GetAtt AccessState.Arn
+  MembershipPolicyArn:
+    Value: !Ref MembershipPolicy
+  ProtectedPublisherPolicyArn:
+    Value: !Ref ProtectedPublisherPolicy

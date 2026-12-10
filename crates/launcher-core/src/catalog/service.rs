@@ -5,6 +5,7 @@ use std::{
 };
 
 use tokio::sync::{Mutex, MutexGuard, OnceCell, broadcast, watch};
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::{
@@ -17,7 +18,15 @@ use super::{
     source::{CatalogSource, Publication, Refresh, digest},
 };
 use crate::{
-    error::{CatalogIssue, ErrorCode},
+    access::{
+        AccessScope, DecisionRequest, DecisionTarget, ProtectedCatalog,
+        catalog::{
+            CatalogAccess, RestrictedCatalogRow, RestrictedSelector, ScopedCatalogView,
+            VerifiedRestrictedPack,
+        },
+        download::{ProtectedDownloader, StagedProtectedFile},
+    },
+    error::{AccessError, CatalogIssue, ErrorCode},
     ipc_types::{
         CatalogChanged, CatalogFreshness, CatalogOperation, CatalogProgress, CatalogStep,
         CatalogView, LocalState, PackCard, PackOption, PackOptionsView,
@@ -55,6 +64,11 @@ struct State {
     publication: Option<Arc<Publication>>,
     root: Option<PathBuf>,
     root_revision: u64,
+    access_root_revision: u64,
+    restricted: Vec<RestrictedCatalogRow>,
+    restricted_scope: Option<AccessScope>,
+    restricted_snapshot: Option<DecisionRequest>,
+    restricted_revision: u64,
     view: CatalogView,
     covers: VecDeque<(String, Vec<u8>)>,
     releases: VecDeque<(String, Arc<VerifiedManifest>)>,
@@ -74,8 +88,13 @@ impl CatalogService {
             config_dir,
             state: Mutex::new(State {
                 publication: None,
-                root,
+                root: root.map(canonical_root),
                 root_revision: 0,
+                access_root_revision: 0,
+                restricted: Vec::new(),
+                restricted_scope: None,
+                restricted_snapshot: None,
+                restricted_revision: 0,
                 covers: VecDeque::new(),
                 releases: VecDeque::new(),
                 refresh_failure: None,
@@ -136,6 +155,455 @@ impl CatalogService {
 
     pub async fn refresh(&self) -> CatalogView {
         self.refresh_state().await.view.clone()
+    }
+
+    fn check_access_trust(&self, access: &CatalogAccess) -> Result<(), AccessError> {
+        let source = self
+            .0
+            .source
+            .as_ref()
+            .map_err(|_| AccessError::ServiceUnavailable)?;
+        if source.trust_fingerprint() != access.trust_fingerprint() {
+            return Err(AccessError::ServiceUnavailable);
+        }
+        Ok(())
+    }
+
+    pub async fn get_with_access(&self, access: &CatalogAccess) -> ScopedCatalogView {
+        self.initialize().await;
+        let mut state = self.0.state.lock().await;
+        let mut view = ScopedCatalogView {
+            public: state.view.clone(),
+            restricted_revision: state.restricted_revision,
+            restricted: Vec::new(),
+        };
+        if self.check_access_trust(access).is_err() {
+            return view;
+        }
+        if let Some(scope) = state.restricted_scope.clone()
+            && state.access_root_revision == scope.root_revision()
+        {
+            if access
+                .service
+                .with_decisions(&scope, |decisions| {
+                    state
+                        .restricted_snapshot
+                        .as_ref()
+                        .is_some_and(|request| decisions.is_current(request))
+                })
+                .await
+                == Ok(true)
+            {
+                view.restricted.clone_from(&state.restricted);
+            } else {
+                state.restricted.clear();
+                state.restricted_scope = None;
+                state.restricted_snapshot = None;
+            }
+        }
+        view
+    }
+
+    pub async fn refresh_restricted(
+        &self,
+        access: &CatalogAccess,
+        cancel: &CancellationToken,
+    ) -> Result<ScopedCatalogView, AccessError> {
+        self.initialize().await;
+        self.check_access_trust(access)?;
+        let scope = self.restricted_scope(access).await?;
+        let result = self.refresh_restricted_scope(access, &scope, cancel).await;
+        if result
+            .as_ref()
+            .is_err_and(|error| *error != AccessError::ViewChanged)
+        {
+            let mut state = self.0.state.lock().await;
+            if state
+                .restricted_scope
+                .as_ref()
+                .is_some_and(|prior| scope.same_as(prior))
+            {
+                state.restricted.clear();
+                state.restricted_scope = None;
+                state.restricted_snapshot = None;
+            }
+        }
+        result
+    }
+
+    pub async fn restricted_scope(
+        &self,
+        access: &CatalogAccess,
+    ) -> Result<AccessScope, AccessError> {
+        self.check_access_trust(access)?;
+        let root_revision = {
+            let state = self.0.state.lock().await;
+            state.root.as_ref().ok_or(AccessError::ViewChanged)?;
+            state.access_root_revision
+        };
+        access.service.activate_scope(root_revision).await
+    }
+
+    pub async fn restricted_selector(
+        &self,
+        access: &CatalogAccess,
+        scope: &AccessScope,
+        pack_id: &str,
+        revision: u64,
+    ) -> Result<RestrictedSelector, AccessError> {
+        let state = self.0.state.lock().await;
+        if state.restricted_revision != revision {
+            return Err(AccessError::ViewChanged);
+        }
+        access
+            .service
+            .with_decisions(scope, |decisions| {
+                if !state
+                    .restricted_snapshot
+                    .as_ref()
+                    .is_some_and(|snapshot| decisions.is_current(snapshot))
+                {
+                    return Err(AccessError::ViewChanged);
+                }
+                state
+                    .restricted
+                    .iter()
+                    .find(|row| row.card.id == pack_id && row.selector.scope.same_as(scope))
+                    .map(|row| row.selector.clone())
+                    .ok_or(AccessError::ResourceUnavailable)
+            })
+            .await?
+    }
+
+    async fn refresh_restricted_scope(
+        &self,
+        access: &CatalogAccess,
+        scope: &AccessScope,
+        cancel: &CancellationToken,
+    ) -> Result<ScopedCatalogView, AccessError> {
+        access.service.acquire_session(scope, cancel).await?;
+        let result = access.service.request_catalog(scope, cancel).await?;
+        let mut state = self.0.state.lock().await;
+        if state.access_root_revision != scope.root_revision() {
+            return Err(AccessError::ViewChanged);
+        }
+        access
+            .service
+            .with_decisions(scope, |decisions| {
+                let (rows, snapshot) = match result {
+                    ProtectedCatalog::Empty => (Vec::new(), None),
+                    ProtectedCatalog::Document {
+                        request,
+                        decision,
+                        body,
+                    } => {
+                        let revisions = decision.validate(None)?;
+                        let rows = match access.verify_cards(scope, revisions, &body) {
+                            Ok(rows) if !rows.is_empty() => rows,
+                            _ => {
+                                decisions.invalidate(&request)?;
+                                return Err(AccessError::ServiceUnavailable);
+                            }
+                        };
+                        decisions.accept(&request, revisions)?;
+                        (rows, Some(request))
+                    }
+                };
+                for row in &state.restricted {
+                    if !rows
+                        .iter()
+                        .any(|new| new.selector.binding() == row.selector.binding())
+                    {
+                        let digest = row
+                            .selector
+                            .binding()
+                            .binding_digest()
+                            .map_err(|_| AccessError::ServiceUnavailable)?;
+                        decisions.invalidate_target(DecisionTarget::Binding(digest.clone()));
+                        decisions.invalidate_target(DecisionTarget::Cover(digest));
+                    }
+                }
+                state.restricted = rows
+                    .into_iter()
+                    .filter(|row| {
+                        !state
+                            .view
+                            .cards
+                            .iter()
+                            .any(|public| public.id == row.card.id)
+                    })
+                    .collect();
+                state.restricted_scope = Some(scope.clone());
+                state.restricted_snapshot = snapshot;
+                state.restricted_revision += 1;
+                Ok(ScopedCatalogView {
+                    public: state.view.clone(),
+                    restricted_revision: state.restricted_revision,
+                    restricted: state.restricted.clone(),
+                })
+            })
+            .await?
+    }
+
+    pub(crate) async fn with_restricted_projection<T>(
+        &self,
+        access: &CatalogAccess,
+        scope: &AccessScope,
+        lease: &crate::settings::service::DataRootLease,
+        revision: u64,
+        (contains_cards, has_authorizations): (bool, bool),
+        action: impl FnOnce(Option<&crate::access::DecisionScope>) -> T,
+    ) -> Result<T, AccessError> {
+        let state = self.0.state.lock().await;
+        if state.restricted_revision != revision
+            || state.root.as_deref() != Some(lease.path())
+            || state.access_root_revision != scope.root_revision()
+        {
+            return Err(AccessError::ViewChanged);
+        }
+        if !(contains_cards || has_authorizations) {
+            return access
+                .service
+                .with_active_scope(scope, || action(None))
+                .await;
+        }
+        access
+            .service
+            .with_decisions(scope, |decisions| {
+                if contains_cards
+                    && !state
+                        .restricted_snapshot
+                        .as_ref()
+                        .is_some_and(|snapshot| decisions.is_current(snapshot))
+                {
+                    return Err(AccessError::ViewChanged);
+                }
+                Ok(action(Some(decisions)))
+            })
+            .await?
+    }
+
+    fn known_restricted(state: &State, selector: &RestrictedSelector) -> Result<(), AccessError> {
+        if state.access_root_revision != selector.scope.root_revision()
+            || state
+                .view
+                .cards
+                .iter()
+                .any(|card| card.id == selector.pack_id())
+            || !state
+                .restricted
+                .iter()
+                .any(|row| row.selector.matches(selector))
+        {
+            return Err(AccessError::ViewChanged);
+        }
+        Ok(())
+    }
+
+    pub async fn restricted_pack(
+        &self,
+        access: &CatalogAccess,
+        selector: &RestrictedSelector,
+        cancel: &CancellationToken,
+    ) -> Result<VerifiedRestrictedPack, AccessError> {
+        self.check_access_trust(access)?;
+        Self::known_restricted(&*self.0.state.lock().await, selector)?;
+        let checked = access.pack(selector, cancel).await?;
+        let state = self.0.state.lock().await;
+        Self::known_restricted(&state, selector)?;
+        access
+            .service
+            .with_decisions(&selector.scope, |decisions| {
+                let (signed, manifest) = checked.result.inspect_err(|_| {
+                    let _ = decisions.invalidate(&checked.request);
+                })?;
+                decisions.accept(&checked.request, checked.revisions)?;
+                Ok(VerifiedRestrictedPack {
+                    selector: selector.clone(),
+                    decision: checked.request,
+                    signed,
+                    manifest,
+                })
+            })
+            .await?
+    }
+
+    pub async fn restricted_cover(
+        &self,
+        access: &CatalogAccess,
+        selector: &RestrictedSelector,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, AccessError> {
+        self.check_access_trust(access)?;
+        Self::known_restricted(&*self.0.state.lock().await, selector)?;
+        let checked = access.cover(selector, normalize_cover, cancel).await?;
+        let state = self.0.state.lock().await;
+        Self::known_restricted(&state, selector)?;
+        access
+            .service
+            .with_decisions(&selector.scope, |decisions| {
+                let cover = checked.result.inspect_err(|_| {
+                    let _ = decisions.invalidate(&checked.request);
+                })?;
+                decisions.accept(&checked.request, checked.revisions)?;
+                Ok(cover)
+            })
+            .await?
+    }
+
+    /// Serialize the final mutation with the account, root and catalog decision guards.
+    pub async fn with_restricted_release<T>(
+        &self,
+        access: &CatalogAccess,
+        release: &VerifiedRestrictedPack,
+        action: impl FnOnce() -> T,
+    ) -> Result<T, AccessError> {
+        self.check_access_trust(access)?;
+        let state = self.0.state.lock().await;
+        Self::known_restricted(&state, &release.selector)?;
+        access
+            .service
+            .with_decisions(&release.selector.scope, |decisions| {
+                if !decisions.is_current(&release.decision) {
+                    return Err(AccessError::ViewChanged);
+                }
+                Ok(action())
+            })
+            .await?
+    }
+
+    pub async fn stage_restricted_file(
+        &self,
+        access: &CatalogAccess,
+        downloader: &ProtectedDownloader,
+        release: &VerifiedRestrictedPack,
+        file_id: &str,
+        lease: &crate::settings::service::DataRootLease,
+        cancel: &CancellationToken,
+    ) -> Result<StagedProtectedFile, AccessError> {
+        self.check_access_trust(access)?;
+        {
+            let state = self.0.state.lock().await;
+            Self::known_restricted(&state, &release.selector)?;
+            if state.root.as_deref() != Some(lease.path()) {
+                return Err(AccessError::ViewChanged);
+            }
+        }
+        let file = release
+            .manifest
+            .files
+            .iter()
+            .find(|file| file.id == file_id)
+            .ok_or(AccessError::ResourceUnavailable)?;
+        let storage = crate::install::storage::Storage::new(lease.path())
+            .map_err(|_| ErrorCode::InstallDataUnavailable)?;
+        let staged = downloader
+            .stage(access, release, &storage, file, cancel)
+            .await?;
+        self.with_restricted_file(access, release, &staged, |_| ())
+            .await?;
+        Ok(staged)
+    }
+
+    pub async fn with_restricted_file<T>(
+        &self,
+        access: &CatalogAccess,
+        release: &VerifiedRestrictedPack,
+        staged: &StagedProtectedFile,
+        action: impl FnOnce(&Path) -> T,
+    ) -> Result<T, AccessError> {
+        self.check_access_trust(access)?;
+        let state = self.0.state.lock().await;
+        Self::known_restricted(&state, &release.selector)?;
+        if release.signed.binding.binding_digest().as_ref() != Ok(&staged.binding_digest) {
+            return Err(AccessError::ViewChanged);
+        }
+        access
+            .service
+            .with_decisions(&release.selector.scope, |decisions| {
+                if !decisions.is_current(&release.decision)
+                    || !decisions.is_current(&staged.decision)
+                {
+                    return Err(AccessError::ViewChanged);
+                }
+                Ok(action(&staged.path))
+            })
+            .await?
+    }
+
+    pub(crate) async fn with_restricted_owner<T>(
+        &self,
+        access: &CatalogAccess,
+        scope: &AccessScope,
+        lease: &crate::settings::service::DataRootLease,
+        action: impl FnOnce() -> T,
+    ) -> Result<T, AccessError> {
+        self.check_access_trust(access)?;
+        let state = self.0.state.lock().await;
+        if state.root.as_deref() != Some(lease.path())
+            || state.access_root_revision != scope.root_revision()
+        {
+            return Err(AccessError::ViewChanged);
+        }
+        access.service.with_active_scope(scope, action).await
+    }
+
+    pub(crate) async fn with_unconflicted_restricted<T>(
+        &self,
+        scope: &AccessScope,
+        lease: &crate::settings::service::DataRootLease,
+        pack_id: &str,
+        action: impl std::future::Future<Output = Result<T, AccessError>>,
+    ) -> Result<T, AccessError> {
+        let state = self.0.state.lock().await;
+        if state.root.as_deref() != Some(lease.path())
+            || state.access_root_revision != scope.root_revision()
+        {
+            return Err(AccessError::ViewChanged);
+        }
+        if state.view.cards.iter().any(|card| card.id == pack_id) {
+            return Err(AccessError::ResourceUnavailable);
+        }
+        let result = action.await;
+        drop(state);
+        result
+    }
+
+    /// Hold the account and catalog fences through the journal write or activation.
+    pub(crate) async fn with_restricted_transaction<T>(
+        &self,
+        access: &CatalogAccess,
+        release: &VerifiedRestrictedPack,
+        lease: &crate::settings::service::DataRootLease,
+        staged: &[StagedProtectedFile],
+        action: impl FnOnce() -> T,
+    ) -> Result<T, AccessError> {
+        self.check_access_trust(access)?;
+        let binding = release
+            .signed
+            .binding
+            .binding_digest()
+            .map_err(|_| AccessError::ViewChanged)?;
+        let state = self.0.state.lock().await;
+        Self::known_restricted(&state, &release.selector)?;
+        if state.root.as_deref() != Some(lease.path())
+            || staged.iter().any(|file| file.binding_digest != binding)
+        {
+            return Err(AccessError::ViewChanged);
+        }
+        access
+            .service
+            .with_decisions(&release.selector.scope, |decisions| {
+                if !decisions.is_current(&release.decision)
+                    || staged
+                        .iter()
+                        .any(|file| !decisions.is_current(&file.decision))
+                {
+                    return Err(AccessError::ViewChanged);
+                }
+                Ok(action())
+            })
+            .await?
     }
 
     async fn refresh_state(&self) -> MutexGuard<'_, State> {
@@ -241,18 +709,30 @@ impl CatalogService {
     fn activate(state: &mut State, publication: Publication) {
         state.view.publication_revision = Some(publication.catalog.revision);
         state.view.cards = cards(&publication, None);
+        let previous = state.restricted.len();
+        state
+            .restricted
+            .retain(|row| !state.view.cards.iter().any(|card| card.id == row.card.id));
+        if previous != state.restricted.len() {
+            state.restricted_revision += 1;
+        }
         state.publication = Some(Arc::new(publication));
     }
 
     pub async fn observe_data_root(&self, current: impl FnOnce() -> Option<PathBuf>) {
         {
             let mut state = self.0.state.lock().await;
-            let root = current();
+            let root = current().map(canonical_root);
             if state.root == root {
                 return;
             }
             state.root = root;
             state.root_revision += 1;
+            state.access_root_revision += 1;
+            state.restricted_revision += 1;
+            state.restricted.clear();
+            state.restricted_scope = None;
+            state.restricted_snapshot = None;
             if state.root.is_none() {
                 let mut changed = false;
                 for card in &mut state.view.cards {
@@ -669,6 +1149,11 @@ impl CatalogService {
             step,
         }));
     }
+}
+
+fn canonical_root(path: PathBuf) -> PathBuf {
+    // Data-root leases use a canonical path, including on macOS and Windows.
+    path.canonicalize().unwrap_or(path)
 }
 
 fn pack<'a>(state: &'a State, id: &str, revision: u64) -> Result<&'a PackEntry, CatalogIssue> {

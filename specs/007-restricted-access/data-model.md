@@ -4,7 +4,6 @@
 
 | Record | Fields | Invariants |
 | --- | --- | --- |
-| Identity challenge | Random ID, service-issued Mojang challenge value, initiating client verifier digest, expiry, state | Pending → consumed under a conditional write after verifier and expiry checks. Consumed is terminal, including proof failure and timeout. The clock check governs admission, TTL governs cleanup. |
 | Access session | Bearer digest, verified Minecraft UUID, issued and expiration timestamps | Raw bearer returned once over TLS. It exists only in launcher memory and carries no groups. The service enforces its own expiry. Desktop reuse ends at the earlier of service expiry and the Minecraft session expiry captured at proof. Re-authentication creates a new session. |
 | Membership | Minecraft UUID, set of group IDs, monotonic revision | One regional authoritative record per UUID. Empty or missing means no group. Compare revisions on edits. Group IDs are private operator data. |
 | Private publication index | Monotonic revision, signature, immutable releases, group rules, approved variants and predecessor digest | Verified before activation. Active pointer changes conditionally. Release IDs cannot collide with public pack IDs. |
@@ -17,7 +16,7 @@
 
 ## Relationships and boundaries
 
-- A proof can create at most one access session. A session authenticates a single Minecraft identity. Membership and publication form a current authorization decision independent of that session.
+- A session is issued after an authenticated Minecraft profile lookup and binds one verified Minecraft UUID. The Minecraft access token is transient input and is never persisted. Membership and publication form a current authorization decision independent of that session.
 - A publication selects one signed variant for each permitted combination of grants. A file ID resolves only within that binding and authorized file set.
 - Restricted pack instance histories stay associated with the installing account. Shared public pack instances may contain account-bound protected files, with explicit inactive and retained placements.
 - A protected transaction binds root and pack admission, installation generation, active account revision and signed target. Persist stable identifiers and hashes for resume. On account drift or denial, discard or quarantine staging. Recovery never completes a protected change under a different scope.

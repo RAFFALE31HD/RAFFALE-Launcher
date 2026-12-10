@@ -1,5 +1,8 @@
 //! Root-scoped game launch admission, supervision and diagnostic reads.
 
+#[path = "restricted.rs"]
+mod restricted;
+
 use std::{
     collections::BTreeMap,
     path::PathBuf,
@@ -19,7 +22,7 @@ use crate::{
     install::{coordination::PackMutationGuard, storage::Storage},
     ipc_types::AccountSessionState,
     modpacks::{
-        service::ModpackService,
+        service::{ModpackService, SupplementAccess},
         store::{ensure_pack_id, read_inventory},
     },
     settings::{GameWindowBehavior, service::SettingsService},
@@ -70,10 +73,13 @@ struct Inner {
     cached_session_policy: CachedSessionPolicy,
     home: Option<PathBuf>,
     sessions: Mutex<BTreeMap<String, GameSession>>,
+    restricted_sessions: Mutex<BTreeMap<String, restricted::RestrictedSession>>,
+    restricted_events: broadcast::Sender<u64>,
     events: broadcast::Sender<SessionSnapshot>,
     console_events: broadcast::Sender<ConsoleChanged>,
     running: watch::Sender<BTreeMap<String, GameWindowBehavior>>,
     diagnostics: DiagnosticsStore,
+    restricted_diagnostics: DiagnosticsStore,
 }
 
 impl LaunchService {
@@ -111,10 +117,13 @@ impl LaunchService {
             cached_session_policy,
             home,
             sessions: Mutex::default(),
+            restricted_sessions: Mutex::default(),
+            restricted_events: broadcast::channel(32).0,
             events: broadcast::channel(128).0,
             console_events: broadcast::channel(128).0,
             running: watch::channel(BTreeMap::new()).0,
             diagnostics: DiagnosticsStore::default(),
+            restricted_diagnostics: DiagnosticsStore::default(),
         }))
     }
 
@@ -126,15 +135,24 @@ impl LaunchService {
         self.0.console_events.subscribe()
     }
 
+    pub fn subscribe_restricted(&self) -> broadcast::Receiver<u64> {
+        self.0.restricted_events.subscribe()
+    }
+
     pub fn subscribe_running(&self) -> watch::Receiver<BTreeMap<String, GameWindowBehavior>> {
         self.0.running.subscribe()
     }
 
     pub fn requires_supervision(&self) -> bool {
-        self.sessions().values().any(|session| {
+        let active = |session: &GameSession| {
             let stage = session.snapshot().stage;
             !stage.is_terminal() && stage != LaunchStage::RecoveryBlocked
-        })
+        };
+        self.sessions().values().any(active)
+            || self
+                .restricted_sessions()
+                .values()
+                .any(|entry| active(&entry.session))
     }
 
     pub async fn view(&self, pack_id: &str) -> Result<LaunchView, LaunchError> {
@@ -273,6 +291,22 @@ impl LaunchService {
     }
 
     pub async fn start(&self, selection: PlaySelector) -> Result<SessionSnapshot, LaunchError> {
+        self.start_inner(selection, None).await
+    }
+
+    pub async fn start_with_supplement(
+        &self,
+        selection: PlaySelector,
+        access: SupplementAccess,
+    ) -> Result<SessionSnapshot, LaunchError> {
+        self.start_inner(selection, Some(access)).await
+    }
+
+    async fn start_inner(
+        &self,
+        selection: PlaySelector,
+        access: Option<SupplementAccess>,
+    ) -> Result<SessionSnapshot, LaunchError> {
         let guard = self.admit(&selection.instance)?;
         let current = self.account_view().await;
         account_status(&current)?;
@@ -299,7 +333,8 @@ impl LaunchService {
         let service = self.clone();
         let accepted = initial.clone();
         tokio::spawn(async move {
-            let result = Box::pin(service.run(guard, selection, &accepted, preferences)).await;
+            let result =
+                Box::pin(service.run(guard, selection, &accepted, preferences, access)).await;
             if let Err(error) = result {
                 service.transition(&accepted, SessionTransition::StartFailed(error));
             }
@@ -440,17 +475,22 @@ impl LaunchService {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "holds one instance admission from preflight through final guarded spawn"
+    )]
     async fn run(
         &self,
         guard: PackMutationGuard,
         selection: PlaySelector,
         session: &SessionSnapshot,
         preferences: preferences::EffectivePreferences,
+        access: Option<SupplementAccess>,
     ) -> Result<(), LaunchError> {
         let verified = self
             .0
             .modpacks
-            .verify_launch(&guard, selection.instance.generation)
+            .verify_public_selection(&guard, selection.instance.generation)
             .await?;
         self.transition(session, SessionTransition::CheckingAccount);
         let accounts = self.0.accounts.as_ref().map_err(|error| *error)?;
@@ -460,6 +500,13 @@ impl LaunchService {
                 self.0.cached_session_policy,
             )
             .await?;
+        let supplement = if let Some(access) = &access {
+            access
+                .authorize_launch(&guard, &verified.release, &account)
+                .await
+        } else {
+            None
+        };
         self.transition(session, SessionTransition::Starting);
         let pack = session.pack_id.as_str();
         let id = session.session_id.as_str();
@@ -474,47 +521,61 @@ impl LaunchService {
         record
             .save(root)
             .map_err(|_| ErrorCode::LaunchRecoveryBlocked)?;
+        let spawn =
+            |token: &secrecy::SecretString,
+             eligible: Option<&crate::access::catalog::VerifiedSupplement>| {
+                ModpackService::reconcile_public_launch(
+                    &guard,
+                    selection.instance.generation,
+                    &verified.release,
+                    eligible,
+                )?;
+                let inputs = LaunchInput {
+                    handoff: &verified.handoff,
+                    metadata: &verified.metadata,
+                    data_root: root,
+                    instance: guard.pack(),
+                    max_memory_mib: preferences.memory.effective_max_mib,
+                    identity: LaunchIdentity {
+                        player_name: account.username(),
+                        uuid: account.uuid(),
+                        minecraft_access_token: token,
+                        client_id: Some(account.client_id()),
+                        xuid: account.xuid(),
+                    },
+                    server: if account.connectivity() == LaunchConnectivity::Online {
+                        verified.release.manifest().server_address.as_ref()
+                    } else {
+                        None
+                    },
+                };
+                let command = build_command(inputs)?;
+                let diagnostics = eligible.is_none().then(|| {
+                    Sanitizer::new(
+                        self.0.home.as_deref(),
+                        &[token.expose_secret(), account.xuid().unwrap_or_default()],
+                    )
+                });
+                process::spawn_verified(&command)
+                    .map(|child| (child, diagnostics))
+                    .map_err(|_| LaunchError::from(ErrorCode::LaunchSpawnFailed))
+            };
         let started = self
             .0
             .catalog
             .with_known_eligibility(&verified.release, async {
+                if let (Some(access), Some(supplement)) = (&access, &supplement)
+                    && let Ok(result) = access
+                        .catalog_access()
+                        .with_supplement_game_credential(supplement, |token| {
+                            spawn(token, Some(supplement))
+                        })
+                        .await
+                {
+                    return result;
+                }
                 accounts
-                    .with_launch_credential(&account, |token| {
-                        let inputs = LaunchInput {
-                            handoff: &verified.handoff,
-                            metadata: &verified.metadata,
-                            data_root: root,
-                            instance: guard.pack(),
-                            max_memory_mib: preferences.memory.effective_max_mib,
-                            identity: LaunchIdentity {
-                                player_name: account.username(),
-                                uuid: account.uuid(),
-                                minecraft_access_token: token,
-                                client_id: Some(account.client_id()),
-                                xuid: account.xuid(),
-                            },
-                            server: if account.connectivity() == LaunchConnectivity::Online {
-                                verified.release.manifest().server_address.as_ref()
-                            } else {
-                                None
-                            },
-                        };
-                        let command = build_command(inputs)?;
-                        let sanitizer = Sanitizer::new(
-                            self.0.home.as_deref(),
-                            &[token.expose_secret(), account.xuid().unwrap_or_default()],
-                        );
-                        process::command(&command.executable, &command.working_directory)
-                            .env("TMPDIR", &command.temporary_directory)
-                            .env("TMP", &command.temporary_directory)
-                            .env("TEMP", &command.temporary_directory)
-                            .args(&command.jvm)
-                            .arg(&command.main_class)
-                            .args(&command.game)
-                            .spawn()
-                            .map(|child| (child, sanitizer))
-                            .map_err(|_| LaunchError::from(ErrorCode::LaunchSpawnFailed))
-                    })
+                    .with_launch_credential(&account, |token| spawn(token, None))
                     .await
                     .map_err(LaunchError::from)?
             })
@@ -540,8 +601,7 @@ impl LaunchService {
             session,
             guard,
             child,
-            sanitizer,
-            baseline,
+            sanitizer.map(|sanitizer| (sanitizer, baseline)),
             preferences.window_behavior,
         ))
         .await;
@@ -553,8 +613,7 @@ impl LaunchService {
         session: &SessionSnapshot,
         guard: PackMutationGuard,
         child: tokio::process::Child,
-        sanitizer: Sanitizer,
-        baseline: CrashBaseline,
+        diagnostics: Option<(Sanitizer, CrashBaseline)>,
         behavior: GameWindowBehavior,
     ) {
         let pack = session.pack_id.as_str();
@@ -564,27 +623,31 @@ impl LaunchService {
         self.0.running.send_modify(|running| {
             running.insert(id.to_owned(), behavior);
         });
-        let streams = [StreamKind::Stdout, StreamKind::Stderr]
-            .map(|kind| self.0.diagnostics.stream(pack, id, kind, sanitizer.clone()));
-        let [stdout, stderr] = streams;
-        let outcome = {
-            let watcher = self.console_updates(session);
-            tokio::pin!(watcher);
-            let supervise = process::supervise_child(child, Some((stdout, stderr)));
-            tokio::pin!(supervise);
-            tokio::select! {
-                outcome = &mut supervise => outcome,
-                () = &mut watcher => supervise.await,
+        let outcome = if let Some((sanitizer, baseline)) = diagnostics {
+            let [stdout, stderr] = [StreamKind::Stdout, StreamKind::Stderr]
+                .map(|kind| self.0.diagnostics.stream(pack, id, kind, sanitizer.clone()));
+            let outcome = {
+                let watcher = self.console_updates(session);
+                tokio::pin!(watcher);
+                let supervise = process::supervise_child(child, Some((stdout, stderr)));
+                tokio::pin!(supervise);
+                tokio::select! {
+                    outcome = &mut supervise => outcome,
+                    () = &mut watcher => supervise.await,
+                }
+            };
+            if outcome != ChildOutcome::Normal
+                && let Ok(Some(report)) =
+                    tokio::task::spawn_blocking(move || baseline.select()?.read(&sanitizer)).await
+            {
+                self.0.diagnostics.set_report(pack, id, report);
             }
+            outcome
+        } else {
+            // A public session with an eligible supplement can expose protected filenames.
+            process::supervise_child(child, None).await
         };
-
         self.0.diagnostics.mark_terminal(pack, id);
-        if outcome != ChildOutcome::Normal
-            && let Ok(Some(report)) =
-                tokio::task::spawn_blocking(move || baseline.select()?.read(&sanitizer)).await
-        {
-            self.0.diagnostics.set_report(pack, id, report);
-        }
         if outcome != ChildOutcome::Uncertain && recovery::clear(root, pack).is_err() {
             tracing::warn!("game launch recovery record could not be cleared");
         }

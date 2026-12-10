@@ -9,6 +9,15 @@ use crate::{
 };
 
 pub fn source(origin: &Url, test_public_key: Option<&Path>) -> Result<Option<CatalogSource>> {
+    public_key(test_public_key)?
+        .map(|key| {
+            CatalogSource::new(origin.as_str(), &key)
+                .map_err(|_| Error::new("Trust", "The configured catalog public key is invalid."))
+        })
+        .transpose()
+}
+
+pub(crate) fn public_key(test_public_key: Option<&Path>) -> Result<Option<String>> {
     if let Some(path) = test_public_key {
         let raw = read_input(path, crate::bundle::SIGNATURE_LIMIT)?;
         let text = std::str::from_utf8(&raw)
@@ -20,14 +29,7 @@ pub fn source(origin: &Url, test_public_key: Option<&Path>) -> Result<Option<Cat
         } else {
             text.trim()
         };
-        return CatalogSource::new(origin.as_str(), key.trim())
-            .map(Some)
-            .map_err(|_| Error::new("Trust", "The test public key is invalid."));
+        return Ok(Some(key.trim().to_owned()));
     }
-    production_catalog_key()
-        .map(|key| {
-            CatalogSource::new(origin.as_str(), key)
-                .map_err(|_| Error::new("Trust", "The configured catalog public key is invalid."))
-        })
-        .transpose()
+    Ok(production_catalog_key().map(str::to_owned))
 }

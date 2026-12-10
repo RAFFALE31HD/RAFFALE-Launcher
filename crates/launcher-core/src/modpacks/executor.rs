@@ -19,7 +19,7 @@ use crate::{
     },
 };
 
-use super::{ModpackService, Request, Work};
+use super::{ModpackService, Request, SupplementAccess, Work, supplement};
 use crate::modpacks::{
     cache::{Cache, CachePins},
     diff::{self, Action, Plan, PriorState, Target},
@@ -42,8 +42,43 @@ impl ModpackService {
         storage: &Storage,
         work: &Work,
         mut request: Request,
+        access: Option<SupplementAccess>,
     ) -> Result<(), ModpackError> {
+        work.check()?;
+        supplement::reconcile(
+            storage,
+            guard.pack().as_str(),
+            request.inventory.as_ref(),
+            None,
+            None,
+        )?;
         let result = self.execute(&mut guard, storage, work, &mut request).await;
+        if result.is_ok()
+            && let Some(access) = access
+        {
+            // Public commit is durable even if the independently authorized overlay fails.
+            if access
+                .apply(
+                    &guard,
+                    storage,
+                    &self.0.catalog,
+                    &request.release,
+                    &work.cancellation,
+                    None,
+                )
+                .await
+                .is_err()
+            {
+                let inventory = guard.inventory().ok().flatten();
+                let _ = supplement::reconcile(
+                    storage,
+                    guard.pack().as_str(),
+                    inventory.as_ref(),
+                    None,
+                    None,
+                );
+            }
+        }
         if let Err(error) = &result {
             let journal = &mut request.journal;
             if journal.phase == JournalPhase::Staging

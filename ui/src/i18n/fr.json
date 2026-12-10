@@ -72,6 +72,13 @@
     }
   },
   "errors": {
+    "access_origin_invalid": "Le service d’accès est mal configuré. Signalez le problème à l’équipe RAFFALE.",
+    "access_session_required": "Reconnectez votre compte Microsoft, puis actualisez les modpacks.",
+    "access_proof_invalid": "Le service d’accès n’a pas pu vérifier votre compte Minecraft. Reconnectez-vous, puis réessayez.",
+    "access_resource_unavailable": "Ce contenu est indisponible pour votre compte. Actualisez les modpacks ou contactez l’équipe RAFFALE.",
+    "access_view_changed": "Votre accès a changé. Actualisez les modpacks, puis réessayez.",
+    "access_rate_limited": "Trop de demandes ont été envoyées au service d’accès. Patientez, puis réessayez.",
+    "access_service_unavailable": "Le service d’accès est temporairement indisponible. Vérifiez votre connexion, puis actualisez les modpacks.",
     "launch_selection_stale": "La sélection a changé. Actualisez l’instance, puis réessayez.",
     "launch_busy": "Une partie est déjà en cours de démarrage ou en cours. Attendez sa fin avant de réessayer.",
     "launch_recovery_blocked": "Une partie précédente est peut-être encore en cours. Fermez Minecraft, puis relancez le lanceur.",
@@ -262,6 +269,15 @@
     }
   },
   "modpacks": {
+    "restricted": {
+      "worlds": "Ouvrir le dossier des mondes",
+      "revoked": "Votre accès à ce modpack a été révoqué. Contactez l’équipe RAFFALE si vous pensez qu’il s’agit d’une erreur.",
+      "incomplete": "L’installation est incomplète. Vous pouvez toujours récupérer vos mondes.",
+      "unavailable": "La vérification de l’accès à ce modpack est temporairement indisponible. Vérifiez votre connexion, puis réessayez.",
+      "retry": "Revérifier l’accès",
+      "installed": "Modpack installé",
+      "installing": "Installation du modpack…"
+    },
     "localTitle": "Autres modpacks sur cet appareil",
     "withdrawn": "Ce modpack n’est plus proposé dans le catalogue.",
     "retryLocal": "Recharger les modpacks locaux",

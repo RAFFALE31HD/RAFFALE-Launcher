@@ -787,18 +787,59 @@ fn restored() -> Error {
     )
 }
 
-struct AwsStore {
+pub(super) struct AwsStore {
     client: Client,
     bucket: String,
 }
 
 impl AwsStore {
-    async fn new(target: &Target) -> Result<Self> {
+    /// Verify that protected objects will stay private and acquire immutable version IDs.
+    pub(super) async fn require_private_versioned_bucket(&self) -> Result<()> {
+        let deny = || error("The private bucket needs public access blocks and versioning.");
+        let access = self
+            .client
+            .get_public_access_block()
+            .bucket(&self.bucket)
+            .send()
+            .await
+            .map_err(|_| deny())?;
+        let access = access
+            .public_access_block_configuration()
+            .ok_or_else(deny)?;
+        if ![
+            access.block_public_acls(),
+            access.ignore_public_acls(),
+            access.block_public_policy(),
+            access.restrict_public_buckets(),
+        ]
+        .iter()
+        .all(|flag| *flag == Some(true))
+        {
+            return Err(deny());
+        }
+        let versioning = self
+            .client
+            .get_bucket_versioning()
+            .bucket(&self.bucket)
+            .send()
+            .await
+            .map_err(|_| deny())?;
+        if versioning.status() != Some(&aws_sdk_s3::types::BucketVersioningStatus::Enabled) {
+            return Err(deny());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn new(target: &Target) -> Result<Self> {
         let Target::S3 { bucket, region, .. } = target else {
             return Err(error("Use an S3 publication target."));
         };
+        Ok(Self::bucket(bucket, region).await)
+    }
+
+    pub(super) async fn bucket(bucket: &str, region: &str) -> Self {
         let config = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .region(Region::new(region.clone()))
+            .region(Region::new(region.to_owned()))
             // The adapter reconciles ambiguous writes itself.
             .retry_config(RetryConfig::standard().with_max_attempts(1))
             .load()
@@ -807,10 +848,10 @@ impl AwsStore {
         // Endpoint overrides would change the write destination independently
         // of the target reviewed by the publisher.
         service_config.set_endpoint_url(None);
-        Ok(Self {
+        Self {
             client: Client::from_conf(service_config.build()),
-            bucket: bucket.clone(),
-        })
+            bucket: bucket.to_owned(),
+        }
     }
 
     async fn object(&self, key: &str) -> Result<Option<GetObjectOutput>> {
@@ -835,6 +876,10 @@ impl AwsStore {
             )),
         }
     }
+}
+
+pub(super) fn catalog_key(target: &Target) -> Result<String> {
+    Ok(Keys::new(target)?.catalog)
 }
 
 impl Store for AwsStore {

@@ -50,3 +50,6 @@ export const onGameLaunchChanged = (handler: (snapshot: SessionSnapshot) => void
 
 export const onGameLaunchConsoleChanged = (handler: (change: ConsoleChanged) => void): Promise<UnlistenFn> =>
   listen<ConsoleChanged>("game-launch-console-changed", ({ payload }) => handler(payload));
+
+export const onRestrictedGameChanged = (handler: (selectionRevision: number) => void): Promise<UnlistenFn> =>
+  listen<number>("restricted-game-changed", ({ payload }) => handler(payload));
